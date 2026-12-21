@@ -29,8 +29,9 @@ Badges show the version a field or behavior was added in.
 - [$Tonemapper:](#tonemapper)
 - [$Non-mission lighting profile:](#non-mission-lighting-profile)
 - [$Exposure:](#exposure)
-- [$RTAO Radius:](#rtao-radius)
-- [$RTAO Strength:](#rtao-strength)
+- [$SSAO Max Radius:](#ssao-max-radius)
+- [$SSAO Screen Radius:](#ssao-screen-radius)
+- [$SSAO Intensity:](#ssao-intensity)
 - [PPC Adjustments](#ppc-adjustments)
 - [$PPC Toe Strength:](#ppc-toe-strength)
 - [$PPC Toe Length:](#ppc-toe-length)
@@ -118,22 +119,36 @@ If you find this concept hard to grasp, consider how your eyes adapt to darkness
 - Syntax: ***Float***
 - Default: 4.0
 
-### $RTAO Radius:
+### $SSAO Max Radius:
 
-![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) How far a raytraced ambient occlusion ray reaches, in world units. Only used
-when raytraced ambient occlusion is active. Because the right value depends on the
-scale of the content being lit, fighters against capital ships for instance, it
-belongs to the mod rather than to a user option. A negative value is reported and
-treated as 0.
-- Syntax: ***Float***, 0 or more
-- Default: 20.0
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) The largest distance, in world units, that the screen-space ambient
+occlusion pass looks for occluders around a pixel. Each pixel uses the smaller of this
+radius and the one `$SSAO Screen Radius:` works out from its depth, so the very large
+default leaves the screen radius in control; lower it to stop the occlusion reaching
+across a large gap. Because the right value depends on the scale of the content being
+lit, fighters against capital ships for instance, it belongs to the mod rather than to
+a user option. Only used while screen-space ambient occlusion is on (the player's
+**Screen-Space Ambient Occlusion** graphics option, off by default). A value of 0 or
+less is reported and 1000000 is used.
+- Syntax: ***Float***, greater than 0
+- Default: 1000000.0
 
-### $RTAO Strength:
+### $SSAO Screen Radius:
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) The sampling radius as a fraction of the screen height, which caps how
+large the sampled sphere may appear on screen. The pass takes the smaller of this and
+`$SSAO Max Radius:` for each pixel, so a near surface samples a smaller world radius
+than a far one. CORTAO, the algorithm behind it, recommends 0.1 to 0.25. Only used while
+screen-space ambient occlusion is on. A value of 0 or less is reported and 0.2 is used.
+- Syntax: ***Float***, greater than 0
+- Default: 0.2
+
+### $SSAO Intensity:
 
 ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) An exponent applied to the occlusion term, so 1 is physically correct, above 1
-darkens the occluded areas and below 1 lightens them. Only used when raytraced
-ambient occlusion is active. A negative value is reported and treated as 0.
-- Syntax: ***Float***, 0 or more
+darkens the occluded areas and below 1 lightens them. Only used while screen-space ambient
+occlusion is on. A value of 0 or less is reported and 1 is used.
+- Syntax: ***Float***, greater than 0
 - Default: 1.0
 
 ### PPC Adjustments
@@ -409,3 +424,4 @@ $Cone Light Radius:
 1. [Filmic Tonemapping with Piecewise Power Curves](http://filmicworlds.com/blog/filmic-tonemapping-with-piecewise-power-curves/), John Hable
 1. [Tone Mapping](https://64.github.io/tonemapping/), 64
 1. [Filmic Tonemapping Operators](http://filmicworlds.com/blog/filmic-tonemapping-operators/), John Hable
+1. [CORTAO](https://github.com/theagentd/CORTAO), the screen-space ambient occlusion algorithm behind the $SSAO fields
