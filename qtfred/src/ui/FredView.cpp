@@ -401,10 +401,6 @@ void FredView::setEditor(Editor* editor, EditorViewport* viewport) {
 			setConstraint(_constraintMove);
 		else if (_viewport->Editing_mode == CursorMode::Rotating)
 			setConstraint(_constraintRotate);
-		_viewport->camera.setPhysicsSpeed(settings.value("FredView/cameraSpeedMove", 1).toInt());
-		_viewport->camera.setPhysicsRot(settings.value("FredView/cameraSpeedRot",  25).toInt());
-		_lastSavedCameraSpeedMove = _viewport->camera.getPhysicsSpeed();
-		_lastSavedCameraSpeedRot  = _viewport->camera.getPhysicsRot();
 	}
 
 	connect(fred, &Editor::missionLoaded, this, &FredView::on_mission_loaded);
@@ -1704,6 +1700,40 @@ void FredView::initializeTransformBar() {
 	_transformBar = new TransformToolBar(_transformToolBar, fred, _viewport, ui->centralWidget);
 	_transformBar->setApplyHandler(
 		[this](int axis, double value) { onTransformEditingFinished(axis, value); });
+
+	// The IFF and Layer combos write to the mission as well, so they take the same route.
+	// Upstream's own handlers write straight through, which would leave both off the undo stack.
+	_transformBar->setIffHandler([this](int iff) {
+		SCP_vector<fso::fred::ShipIFFChange> changes;
+		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
+			if (!p->flags[Object::Object_Flags::Marked])
+				continue;
+			if (p->type == OBJ_SHIP || p->type == OBJ_START) {
+				changes.push_back({p->signature, Ships[p->instance].team, iff});
+				Ships[p->instance].team = iff;
+			}
+		}
+		if (!changes.empty()) {
+			_mainStack->push(new fso::fred::ChangeIFFCommand(std::move(changes), fred));
+		}
+		fred->missionChanged();
+	});
+
+	_transformBar->setLayerHandler([this](const SCP_string& layerName) {
+		SCP_vector<fso::fred::ObjectLayerChange> changes;
+		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
+			if (!p->flags[Object::Object_Flags::Marked])
+				continue;
+			SCP_string before = _viewport->getObjectLayerName(OBJ_INDEX(p));
+			if (before != layerName)
+				changes.push_back({p->signature, std::move(before), layerName});
+		}
+		_viewport->moveMarkedObjectsToLayer(layerName, nullptr);
+		if (!changes.empty())
+			_mainStack->push(new fso::fred::MoveLayerCommand(std::move(changes), _viewport, fred));
+		else
+			fred->missionChanged();
+	});
 
 	// OFP's FOV box and cutscene playback controls share the toolbar. They are inserted ahead of
 	// the transform section so the order reads Speeds | FOV | Playback | transform controls.

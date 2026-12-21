@@ -282,8 +282,10 @@ class Editor : public QObject {
 	 * @brief Mark all ships within this wing
 	 *
 	 * @param[in] wing Index of the wing to mark
-	 * @param[in] locked Skip for the Select Wing commands: like a click in the viewport, they do not select
-	 *                   a locked ship. Include for a selection of the wing by name, for example in the Wing Editor.
+	 * @param[in] locked Has no effect in OFP: markObject() refuses a locked object on every path, so a
+	 *                   locked ship is left out whichever value is passed. The parameter is upstream's
+	 *                   and is kept so their callers read unchanged. Do not write code relying on
+	 *                   Include actually marking a locked ship.
 	 */
 	void mark_wing(int wing, LockedObjects locked);
 

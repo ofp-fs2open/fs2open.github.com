@@ -66,10 +66,6 @@ add_file_folder("Math"
     math/test_vecmat.cpp
 )
 
-add_file_folder("menuui"
-    menuui/test_intel_parse.cpp
-)
-
 add_file_folder("mission"
     mission/test_briefing_move_list.cpp
     mission/test_campaign_store.cpp

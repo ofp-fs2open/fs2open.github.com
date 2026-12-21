@@ -167,7 +167,7 @@ public:
 };
 
 // ---------------------------------------------------------------------------
-// ChangeIFFCommand — IFF / team change on marked ships
+// ChangeIFFCommand - IFF / team change on marked ships
 // ---------------------------------------------------------------------------
 
 struct ShipIFFChange {

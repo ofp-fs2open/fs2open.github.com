@@ -33,7 +33,6 @@
 #include <graphics/light.h>
 #include <mod_table/mod_table.h>
 #include <cfile/cfile.h>
-#include <missioneditor/common.h>
 #include <parse/sexp.h>
 
 #include <algorithm>

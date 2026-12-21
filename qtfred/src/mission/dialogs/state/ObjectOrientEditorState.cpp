@@ -3,6 +3,7 @@
 // so that undo/redo can restore them without going through apply().
 
 #include <mission/dialogs/ObjectOrientEditorDialogModel.h>
+#include <missioneditor/common.h>
 
 #include <globalincs/linklist.h>
 #include <mission/object.h>

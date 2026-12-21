@@ -23,7 +23,6 @@
 #include <ship/ship.h>
 
 #include "mission/Editor.h"
-#include "ui/Theme.h"
 #include "mission/EditorViewport.h"
 #include "mission/object.h"
 #include "ui/Theme.h"
@@ -210,6 +209,10 @@ void TransformToolBar::addWidgets()
 	_toolbar->addWidget(_iffCombo);
 	connect(_iffCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
 		if (idx < 0) return;
+		if (_iffHandler) {
+			_iffHandler(idx);
+			return;
+		}
 		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
 			if (p->flags[Object::Object_Flags::Marked] && isShipType(p->type))
 				Ships[p->instance].team = idx;
@@ -308,6 +311,10 @@ void TransformToolBar::addWidgets()
 	connect(_layerCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
 		if (idx < 0) return;
 		SCP_string layerName = _layerCombo->itemText(idx).toUtf8().constData();
+		if (_layerHandler) {
+			_layerHandler(layerName);
+			return;
+		}
 		_viewport->moveMarkedObjectsToLayer(layerName, nullptr);
 		_editor->missionChanged();
 	});
@@ -645,10 +652,27 @@ void TransformToolBar::setApplyHandler(std::function<void(int axis, double value
 	_applyHandler = std::move(handler);
 }
 
+void TransformToolBar::setIffHandler(std::function<void(int iff)> handler)
+{
+	_iffHandler = std::move(handler);
+}
+
+void TransformToolBar::setLayerHandler(std::function<void(const SCP_string& layerName)> handler)
+{
+	_layerHandler = std::move(handler);
+}
+
 void TransformToolBar::applyValue(int axis, double value)
 {
 	// Only apply an edit that still belongs to the current object and mode
 	if (!editIsCurrent())
+		return;
+
+	// Align is the one mode that means to write the same value to every marked object, so there an
+	// unchanged value is the point. Anywhere else an untouched box must not write back what it
+	// shows: the boxes are rounded to BOX_DECIMALS, and Enter would move everything by that much.
+	const bool alignAll = _editor->getNumMarked() > 1 && _viewport->Pivot_mode == PivotMode::Align;
+	if (!valueChanged(value) && !alignAll)
 		return;
 
 	// The main window does the write. Its handler covers what this widget does not know about: the

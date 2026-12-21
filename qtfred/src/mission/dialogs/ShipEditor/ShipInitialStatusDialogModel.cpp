@@ -1,7 +1,6 @@
 #include "ShipInitialStatusDialogModel.h"
 
 #include "mission/object.h"
-#include "missioneditor/common.h"
 
 #include <globalincs/linklist.h>
 #include <localization/localize.h>
@@ -348,6 +347,10 @@ void ShipInitialStatusDialogModel::undock(object* objp1, object* objp2)
 	ship_num = get_ship_from_obj(OBJ_INDEX(objp1));
 	other_ship_num = get_ship_from_obj(OBJ_INDEX(objp2));
 
+	// Undock before the locks are tested. isTransformHeld() reports a whole dock group, so while
+	// these two are still linked a lock on either one makes both report held and neither moves.
+	ai_do_objects_undocked_stuff(objp1, objp2);
+
 	object* moved_objp = nullptr;
 	if (_moveShipsWhenUndocking) {
 		const bool moveSecond = ship_class_compare(Ships[ship_num].ship_info_index, Ships[other_ship_num].ship_info_index) <= 0;
@@ -367,8 +370,6 @@ void ShipInitialStatusDialogModel::undock(object* objp1, object* objp2)
 			moved_objp = objp1;
 		}
 	}
-
-	ai_do_objects_undocked_stuff(objp1, objp2);
 
 	// The moved ship can have other docked partners. Move them after the undock, so that the
 	// ship that stays does not move too.

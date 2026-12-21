@@ -57,6 +57,11 @@ class TransformToolBar : public QObject {
 	// pivot modes and the environment entities, none of which this widget knows about.
 	void setApplyHandler(std::function<void(int axis, double value)> handler);
 
+	// The IFF and Layer combos mutate the mission too, so they go through the main window for the
+	// same reason. Without a handler each writes directly and cannot be undone.
+	void setIffHandler(std::function<void(int iff)> handler);
+	void setLayerHandler(std::function<void(const SCP_string& layerName)> handler);
+
 	// The action the transform section starts at. The main window inserts its own camera widgets
 	// before this one, so they sit between the speed combos and the transform controls.
 	QAction* transformSectionAnchor() const { return _transformSectionAnchor; }
@@ -112,6 +117,8 @@ class TransformToolBar : public QObject {
 
 	Edit _edit;
 	std::function<void(int, double)> _applyHandler;
+	std::function<void(int)> _iffHandler;
+	std::function<void(const SCP_string&)> _layerHandler;
 	const QObject* _tabFocused = nullptr;  // the control the user reached with Tab or Shift+Tab, if it has the focus
 	bool _layersChanged = true;  // rebuild the layer list only when the layers change
 	bool _iffPopulated = false;  // the IFF list fills later, because the tables load after the toolbar
