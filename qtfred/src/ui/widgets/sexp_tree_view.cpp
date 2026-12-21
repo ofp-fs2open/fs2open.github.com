@@ -4,6 +4,7 @@
 #include "mission/EditorViewport.h"
 #include "mission/object.h"
 #include "localization/localize.h"
+#include "missioneditor/sexp_annotation_model.h"
 
 #include <ui/util/menu.h>
 #include <ui/util/SignalBlockers.h>

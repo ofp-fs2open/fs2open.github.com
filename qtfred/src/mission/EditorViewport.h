@@ -408,7 +408,7 @@ class EditorViewport {
 
 	// Field of view for this viewport's camera, as the engine's g3 zoom (radians; the degrees
 	// shown to users are fl_degrees() of it, like the in-game option and the fov sexps). The
-	// basic editor camera always uses FRED_DEFAULT_HTL_FOV; viewing through an object uses the
+	// basic editor camera always uses EDITOR_DEFAULT_FOV; viewing through an object uses the
 	// object-view FOV, which starts at the in-game FOV and can be changed for the session. The
 	// cutscene camera viewpoint uses the camera sexps' FOV.
 	float viewFov() const;

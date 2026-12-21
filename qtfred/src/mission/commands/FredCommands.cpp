@@ -1534,7 +1534,7 @@ void FormWingCommand::redo()
 	}
 
 	Num_wings++;
-	_editor->mark_wing(slot);
+	_editor->mark_wing(slot, Editor::LockedObjects::Skip);
 	update_custom_wing_indexes();
 	_editor->missionChanged();
 	_viewport->needsUpdate();
@@ -1567,7 +1567,7 @@ void DisbandWingCommand::undo()
 	if (slot < 0) return;
 
 	restoreWingIntoSlot(_savedWing, slot, _editor);
-	_editor->mark_wing(slot);
+	_editor->mark_wing(slot, Editor::LockedObjects::Skip);
 	update_custom_wing_indexes();
 	_editor->missionChanged();
 	_viewport->needsUpdate();
@@ -1679,7 +1679,7 @@ void DeleteWingCommand::undo()
 	update_custom_wing_indexes();
 
 	// Select the restored wing (mark_wing calls unmark_all first, so markObject calls are redundant).
-	_editor->mark_wing(slot);
+	_editor->mark_wing(slot, Editor::LockedObjects::Skip);
 
 	_editor->missionChanged();
 	_viewport->needsUpdate();

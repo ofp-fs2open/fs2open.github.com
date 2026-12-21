@@ -266,14 +266,12 @@ bool ObjectOrientEditorDialogModel::apply()
 		}
 	}
 
-	// Notify the engine about moved objects. This also brings docked partners along, which a
-	// turn needs as much as a move.
+	// Notify the engine about moved objects. A rotation also moves the docked partners. Start with the
+	// current object, so that it keeps the values of the dialog.
+	// Held objects need no filtering here: apply() bails above if the current object is held, the loop
+	// skips held ones, and a held ship holds its whole dock group, so nothing held has moved.
 	if (change_pos || change_orient || _pointTo || relativeToOrigin) {
-		for (auto ptr = GET_FIRST(&obj_used_list); ptr != END_OF_LIST(&obj_used_list); ptr = GET_NEXT(ptr)) {
-			if (ptr->flags[Object::Object_Flags::Marked] && !Editor::isTransformHeld(OBJ_INDEX(ptr))) {
-				object_moved(ptr);
-			}
-		}
+		marked_objects_moved(_editor->currentObject);
 	}
 
 	return true;

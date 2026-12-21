@@ -23,6 +23,7 @@
 #include "math/fvi.h"
 #include "mission/missionbriefcommon.h"
 #include "mission/missiongrid.h"
+#include "missioneditor/common.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -276,7 +277,9 @@ void BriefingMapWidget::applyStageTransition(int stageNum, int transitionTime) {
 	// An instant change (a cut, a multi-stage jump, or a zero camera time) must not build icon movers:
 	// brief_set_move_list() divides by the move time, so a zero time puts every moved icon at NaN and
 	// it stays invisible until something clears the movers. Match the game's quick-transition path.
-	if (transitionTime <= 0) {
+	// Upstream's unchanged-index case is kept too: the same index holds a different stage after a
+	// delete or a team switch, so that also has to start fresh.
+	if (transitionTime <= 0 || stageNum == _currentStage) {
 		brief_reset_last_new_stage();
 	}
 	brief_set_new_stage(&stage.camera_pos, &stage.camera_orient, transitionTime, stageNum);
@@ -736,7 +739,7 @@ void BriefingMapWidget::restoreMainViewportFrame(bool wasActive) {
 	const auto pixelSize = mainView->getPixelSize();
 	gr_screen_resize(static_cast<int>(pixelSize.first), static_cast<int>(pixelSize.second));
 	g3_start_frame(0);
-	g3_set_view_matrix(&_viewport->camera.eye_pos, &_viewport->camera.eye_orient, 0.5f);
+	g3_set_view_matrix(&_viewport->camera.eye_pos, &_viewport->camera.eye_orient, EDITOR_DEFAULT_FOV);
 }
 
 bool BriefingMapWidget::event(QEvent* evt) {

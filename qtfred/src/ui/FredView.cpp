@@ -14,16 +14,20 @@
 #include <QMessageBox>
 #include <QDebug>
 #include <QKeyEvent>
-#include <QLineEdit>
+#include <tuple>
+
+#include <QAbstractButton>
 #include <QAbstractSpinBox>
-#include <QToolBar>
-#include <QFrame>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <QMenu>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
+#include <QFrame>
 #include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QMenu>
+#include <QToolBar>
+#include <QVBoxLayout>
 #include <QProcess>
 #include <QSignalBlocker>
 #include <QStyle>
@@ -35,6 +39,7 @@
 #include <QEasingCurve>
 
 #include <project.h>
+#include <utils/finally.h>
 
 #include <qevent.h>
 #include <FredApplication.h>
@@ -100,6 +105,7 @@
 #include "missioneditor/missionsave.h"
 
 #include "widgets/ObjectComboBox.h"
+#include "widgets/TransformToolBar.h"
 #include "widgets/data_list_menu.h"
 
 #include "util.h"
@@ -109,6 +115,23 @@
 SCP_string cmdline_build_string();
 
 namespace {
+
+// Tab is the Next Object shortcut, but in a text field, combo box or button Tab and Shift+Tab move between fields
+bool acceptTabInField(QKeyEvent* keyEvent)
+{
+	const bool tab = keyEvent->key() == Qt::Key_Tab && keyEvent->modifiers() == Qt::NoModifier;
+	const bool backtab = keyEvent->key() == Qt::Key_Backtab && keyEvent->modifiers() == Qt::ShiftModifier;
+	if (!tab && !backtab) {
+		return false;
+	}
+	auto* const focused = QApplication::focusWidget();
+	if (qobject_cast<QLineEdit*>(focused) == nullptr && qobject_cast<QAbstractSpinBox*>(focused) == nullptr &&
+		qobject_cast<QComboBox*>(focused) == nullptr && qobject_cast<QAbstractButton*>(focused) == nullptr) {
+		return false;
+	}
+	keyEvent->accept();
+	return true;
+}
 
 template<typename T>
 void copyActionSettings(QAction* action, T* target) {
@@ -364,17 +387,14 @@ void FredView::setEditor(Editor* editor, EditorViewport* viewport) {
 	initializeContextToolbar();
 	initializeTransformBar();
 
-	// Restore per-mode Local preferences and camera speeds from last session.
+	// Restore the camera speeds from the last session.
 	{
 		QSettings settings;
-		// Older settings stored a Local on/off bool per mode; on was Individual, off Group
-		auto loadPivot = [&settings](const char* key, const char* oldLocalKey) {
-			const int fallback = static_cast<int>(settings.value(oldLocalKey, false).toBool() ? PivotMode::Individual : PivotMode::Group);
-			const int v = settings.value(key, fallback).toInt();
-			return (v >= 0 && v <= static_cast<int>(PivotMode::Align)) ? static_cast<PivotMode>(v) : PivotMode::Group;
-		};
-		_tbPivotMove   = loadPivot("FredView/transformPivotMove",   "FredView/transformLocalMove");
-		_tbPivotRotate = loadPivot("FredView/transformPivotRotate", "FredView/transformLocalRotate");
+		// The pivot preference belongs to the transform toolbar now, and it loads that itself.
+		_viewport->camera.setPhysicsSpeed(settings.value("FredView/cameraSpeedMove", 1).toInt());
+		_viewport->camera.setPhysicsRot(settings.value("FredView/cameraSpeedRot",  25).toInt());
+		_lastSavedCameraSpeedMove = _viewport->camera.getPhysicsSpeed();
+		_lastSavedCameraSpeedRot  = _viewport->camera.getPhysicsRot();
 		_constraintMove   = std::clamp(settings.value("FredView/constraintMove",   3).toInt(), 0, 5);
 		_constraintRotate = std::clamp(settings.value("FredView/constraintRotate", 3).toInt(), 0, 5);
 		if (_viewport->Editing_mode == CursorMode::Moving)
@@ -404,7 +424,7 @@ void FredView::setEditor(Editor* editor, EditorViewport* viewport) {
 				_viewport->autosave_interval_seconds * 1000);
 		}
 	});
-	connect(fred, &Editor::layerListChanged, this, [this]() { _tbLayerComboDirty = true; });
+	connect(fred, &Editor::layerListChanged, _transformBar, &TransformToolBar::markLayersChanged);
 	connect(fred, &Editor::statusMessage, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
 
 	// Camera undo: fires from any input source (keyboard, SpaceMouse, future mouse camera)
@@ -462,6 +482,7 @@ void FredView::setEditor(Editor* editor, EditorViewport* viewport) {
 	// Scene Browser dock panel
 	_browserPanel = new SceneBrowserPanel(this, _viewport);
 	addDockWidget(Qt::LeftDockWidgetArea, _browserPanel);
+	_browserPanel->installEventFilter(this);
 	enforceSideDockAreas();
 
 	// Keep the Scene Browser toggle action in sync with the dock's visibility
@@ -502,7 +523,9 @@ void FredView::setEditor(Editor* editor, EditorViewport* viewport) {
 }
 
 void FredView::loadMissionFile(const QString& pathName, int flags) {
-	if (!maybePromptToSaveMissionChanges(tr("loading another mission"))) {
+	SCP_vector<ClosedToolDialog> toolDialogs;
+	auto reopenToolDialogs = ::util::finally([&toolDialogs]() { reopenMissionToolDialogs(toolDialogs); });
+	if (!closeMissionToolDialogs(toolDialogs) || !maybePromptToSaveMissionChanges(tr("loading another mission"))) {
 		return;
 	}
 
@@ -868,6 +891,12 @@ void FredView::on_actionRevert_triggered(bool) {
 		QMessageBox::information(this, tr("Revert"), tr("Mission has not been saved yet."));
 		return;
 	}
+	// tools close before the question, so a tool's "keep your changes?" answer still counts if the revert is declined
+	SCP_vector<ClosedToolDialog> toolDialogs;
+	auto reopenToolDialogs = ::util::finally([&toolDialogs]() { reopenMissionToolDialogs(toolDialogs); });
+	if (!closeMissionToolDialogs(toolDialogs)) {
+		return;
+	}
 	auto result = QMessageBox::question(this,
 		tr("Revert to Last Save"),
 		tr("Discard all changes and reload from disk?"),
@@ -892,11 +921,11 @@ void FredView::on_actionFS2_Compatibility_triggered(bool) {
 }
 
 void FredView::on_actionFS1_Mission_triggered(bool) {
-	if (!maybePromptToSaveMissionChanges(tr("importing an FS1 mission"))) {
+	SCP_vector<ClosedToolDialog> toolDialogs;
+	auto reopenToolDialogs = ::util::finally([&toolDialogs]() { reopenMissionToolDialogs(toolDialogs); });
+	if (!closeMissionToolDialogs(toolDialogs) || !maybePromptToSaveMissionChanges(tr("importing an FS1 mission"))) {
 		return;
 	}
-	// Mark as unmodified so loadMissionFile won't prompt again after import
-	_missionModified = false;
 
 	QStringList srcPaths = QFileDialog::getOpenFileNames(this,
 		tr("Select FS1 mission(s) to import"),
@@ -916,6 +945,9 @@ void FredView::on_actionFS1_Mission_triggered(bool) {
 		return;
 
 	fso::fred::util::saveLastDir("missions/importFS1Dest", destDir);
+
+	// unmodified so loadMissionFile won't prompt again; not before the pickers, or cancelling one loses unsaved work
+	_missionModified = false;
 
 	QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
 
@@ -1051,7 +1083,8 @@ void FredView::on_mission_loaded(const std::string& filepath) {
 
 	if (_viewport != nullptr) {
 		_viewport->reloadLayersFromMission();
-		_tbLayerComboDirty = true;
+		if (_transformBar != nullptr)
+			_transformBar->markLayersChanged();
 	}
 
 	setCurrentFile(QString::fromStdString(filepath));
@@ -1069,7 +1102,9 @@ QSurface* FredView::getRenderSurface() {
 	return ui->centralWidget->getRenderSurface();
 }
 void FredView::newMission() {
-	if (!maybePromptToSaveMissionChanges(tr("creating a new mission"))) {
+	SCP_vector<ClosedToolDialog> toolDialogs;
+	auto reopenToolDialogs = ::util::finally([&toolDialogs]() { reopenMissionToolDialogs(toolDialogs); });
+	if (!closeMissionToolDialogs(toolDialogs) || !maybePromptToSaveMissionChanges(tr("creating a new mission"))) {
 		return;
 	}
 
@@ -1582,7 +1617,7 @@ void FredView::onUpdateContextToolbar() {
 			auto* selWingAct = new QAction(tr("Select Wing"), _contextToolBar);
 			int capturedWing = effectiveWingNum;
 			connect(selWingAct, &QAction::triggered, this, [this, capturedWing]() {
-				fred->mark_wing(capturedWing);
+				fred->mark_wing(capturedWing, Editor::LockedObjects::Skip);
 			});
 			_contextToolBar->addAction(selWingAct);
 		}
@@ -1663,58 +1698,24 @@ void FredView::initializeTransformBar() {
 	_transformToolBar->setContextMenuPolicy(Qt::PreventContextMenu);
 	_transformToolBar->setVisible(true);
 
-	// Helper: add a fixed-width spacer widget to the toolbar.
-	auto addFixedSpacer = [this](int w) {
-		auto* sp = new QWidget(_transformToolBar);
-		sp->setFixedWidth(w);
-		_transformToolBar->addWidget(sp);
-	};
+	// The toolbar widget owns the camera speeds, the pivot button, the X/Y/Z boxes, the IFF, the
+	// radius and the layer combo. It hands the write of a box back here, because that goes through
+	// the undo system, the transform locks, the pivot modes and the environment entities.
+	_transformBar = new TransformToolBar(_transformToolBar, fred, _viewport, ui->centralWidget);
+	_transformBar->setApplyHandler(
+		[this](int axis, double value) { onTransformEditingFinished(axis, value); });
 
-	// ---- Left section: camera move and rotation speed selectors ---------------
-	addFixedSpacer(8);
-
-	auto* moveSpeedLabel = new QLabel(tr("Camera Move:"), _transformToolBar);
-	moveSpeedLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(moveSpeedLabel);
-
-	_transformMoveSpeedCombo = new QComboBox(_transformToolBar);
-	_transformMoveSpeedCombo->setFixedWidth(72);
-	_transformMoveSpeedCombo->setToolTip(tr("Camera movement speed (mirrors the Speed > Movement menu)"));
-	for (int v : {1, 2, 3, 5, 8, 10, 50, 100})
-		_transformMoveSpeedCombo->addItem(tr("x%1").arg(v), v);
-	_transformToolBar->addWidget(_transformMoveSpeedCombo);
-	connect(_transformMoveSpeedCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
-		if (!_viewport) return;
-		_viewport->camera.setPhysicsSpeed(_transformMoveSpeedCombo->itemData(idx).toInt());
-	});
-
-	addFixedSpacer(8);
-
-	auto* rotSpeedLabel = new QLabel(tr("Camera Rot:"), _transformToolBar);
-	rotSpeedLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(rotSpeedLabel);
-
-	_transformRotSpeedCombo = new QComboBox(_transformToolBar);
-	_transformRotSpeedCombo->setFixedWidth(72);
-	_transformRotSpeedCombo->setToolTip(tr("Camera rotation speed (mirrors the Speed > Rotation menu)"));
-	// Labels match the existing menu (physics_rot / ~2 ≈ displayed multiplier)
-	for (auto [label, val] : std::initializer_list<std::pair<const char*, int>>{
-			{"x1", 2}, {"x5", 10}, {"x12", 25}, {"x25", 50}, {"x50", 100}})
-		_transformRotSpeedCombo->addItem(tr(label), val);
-	_transformToolBar->addWidget(_transformRotSpeedCombo);
-	connect(_transformRotSpeedCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
-		if (!_viewport) return;
-		_viewport->camera.setPhysicsRot(_transformRotSpeedCombo->itemData(idx).toInt());
-	});
-
-	addFixedSpacer(8);
+	// OFP's FOV box and cutscene playback controls share the toolbar. They are inserted ahead of
+	// the transform section so the order reads Speeds | FOV | Playback | transform controls.
+	QAction* const anchor = _transformBar->transformSectionAnchor();
+	auto addCameraWidget = [this, anchor](QWidget* w) { return _transformToolBar->insertWidget(anchor, w); };
 
 	// FOV in degrees, the unit of the in-game option and the fov sexps. The basic editor camera
 	// has a fixed FOV, so this is only editable while viewing through an object, which uses the
 	// in-game FOV. The value lasts for this session only and resets when a mission is loaded.
 	auto* fovLabel = new QLabel(tr("FOV:"), _transformToolBar);
 	fovLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(fovLabel);
+	addCameraWidget(fovLabel);
 
 	_transformFovSpin = new QDoubleSpinBox(_transformToolBar);
 	_transformFovSpin->setDecimals(1);
@@ -1723,7 +1724,7 @@ void FredView::initializeTransformBar() {
 	_transformFovSpin->setRange(fl_degrees(EditorViewport::MinObjectViewFov), fl_degrees(EditorViewport::MaxObjectViewFov));
 	_transformFovSpin->setKeyboardTracking(false);
 	_transformFovSpin->setFixedWidth(72);
-	_transformToolBar->addWidget(_transformFovSpin);
+	addCameraWidget(_transformFovSpin);
 	// Steps apply live; typed values on Enter or focus-out (keyboard tracking is off). The idle
 	// sync in onUpdateCameraControlActions() sets the value with signals blocked.
 	connect(_transformFovSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double degrees) {
@@ -1743,7 +1744,9 @@ void FredView::initializeTransformBar() {
 	// ---- Cutscene camera playback (only while looking through a cutscene camera) ----
 	// Plays the selected event's shot. "Starts after" picks the event whose camera it carries
 	// on from; automatic works it out from chaining and is-event-true.
-	auto addPlaybackWidget = [this](QWidget* w) { _cameraPlaybackActions.append(_transformToolBar->addWidget(w)); };
+	auto addPlaybackWidget = [this, &addCameraWidget](QWidget* w) {
+		_cameraPlaybackActions.append(addCameraWidget(w));
+	};
 	{
 		auto* sp = new QWidget(_transformToolBar);
 		sp->setFixedWidth(12);
@@ -1817,193 +1820,17 @@ void FredView::initializeTransformBar() {
 	for (auto* action : _cameraPlaybackActions)
 		action->setVisible(false);
 
-	addFixedSpacer(8);
-
-	// ---- Single expanding spacer pushes everything to the right side -------
-	auto* leftSpacer = new QWidget(_transformToolBar);
-	leftSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-	_transformToolBar->addWidget(leftSpacer);
-
-	// ---- IFF / Team selector -----------------------------------------------
-	// IFF items are populated lazily in onUpdateTransformBar() once Iff_info is loaded.
-	auto* iffLabel = new QLabel(tr("IFF:"), _transformToolBar);
-	iffLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(iffLabel);
-
-	_transformIffCombo = new QComboBox(_transformToolBar);
-	_transformIffCombo->setFixedWidth(130);
-	_transformIffCombo->setToolTip(tr("IFF of the selected ship(s). Changes apply to all marked ships."));
-	_transformToolBar->addWidget(_transformIffCombo);
-	connect(_transformIffCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
-		if (idx < 0 || !_viewport) return;
-		SCP_vector<fso::fred::ShipIFFChange> changes;
-		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
-			if (!p->flags[Object::Object_Flags::Marked]) continue;
-			if (p->type == OBJ_SHIP || p->type == OBJ_START) {
-				changes.push_back({p->signature, Ships[p->instance].team, idx});
-				Ships[p->instance].team = idx;
-			}
-		}
-		if (!changes.empty()) {
-			_mainStack->push(new fso::fred::ChangeIFFCommand(std::move(changes), fred));
-		}
-		fred->missionChanged();
-	});
-
-	addFixedSpacer(8);
-
-	// ---- Pivot mode: how the other marked objects follow the current one ----
-	_transformPivotBtn = new QToolButton(_transformToolBar);
-	_transformPivotBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
-	_transformPivotBtn->setPopupMode(QToolButton::InstantPopup);
-	_transformPivotBtn->setFixedSize(28, 24);
-	_transformPivotBtn->setToolTip(tr("Pivot: how the other marked objects follow the current one (X cycles)\n"
-	                                  "Group: they keep formation, orbiting the current object\n"
-	                                  "Individual: each moves and turns in place by the same amount\n"
-	                                  "Align: each turns to the current object's facing, and typed values set them all to the same value"));
-	auto* pivotMenu = new QMenu(_transformPivotBtn);
-	auto* pivotGroup = new QActionGroup(pivotMenu);
-	struct PivotInfo {
-		const char* text;
-		const char* icon;
-	};
-	// in PivotMode order
-	static const PivotInfo pivotInfo[] = {
-		{QT_TR_NOOP("Group"), "pivotgroup"},
-		{QT_TR_NOOP("Individual"), "pivotlocal"},
-		{QT_TR_NOOP("Align"), "pivotalign"},
-	};
-	for (int i = 0; i < 3; ++i) {
-		auto* act = pivotMenu->addAction(tr(pivotInfo[i].text));
-		act->setCheckable(true);
-		pivotGroup->addAction(act);
-		bindThemeIcon(act, QString::fromLatin1(pivotInfo[i].icon));
-		// The button shows the checked mode's icon; changed also fires when a theme swaps the icon
-		connect(act, &QAction::changed, this, [this, act]() {
-			if (act->isChecked())
-				_transformPivotBtn->setIcon(act->icon());
-		});
-		connect(act, &QAction::triggered, this, [this, i]() { setPivotMode(static_cast<PivotMode>(i)); });
-		_pivotActions[i] = act;
-	}
-	_transformPivotBtn->setMenu(pivotMenu);
-	_transformToolBar->addWidget(_transformPivotBtn);
-	// FRED2 bound "Rotate Locally" to X; here it steps through the three modes
+	// FRED2 bound "Rotate Locally" to X. The shortcut belongs to the window; the toolbar keeps the
+	// three modes and the per-mode memory.
 	auto* cyclePivot = new QAction(this);
 	cyclePivot->setShortcut(QKeySequence(Qt::Key_X));
 	addAction(cyclePivot);
-	connect(cyclePivot, &QAction::triggered, this, [this]() {
-		if (!_viewport || !_transformPivotBtn->isEnabled())
-			return;
-		setPivotMode(static_cast<PivotMode>((static_cast<int>(_viewport->Pivot_mode) + 1) % 3));
-	});
-
-	addFixedSpacer(8);
-
-	// ---- Spin boxes (position or orientation) ------------------------------
-	_transformLabel = new QLabel(tr("Pos"), _transformToolBar);
-	_transformLabel->setContentsMargins(0, 0, 4, 0);
-	_transformLabel->setMinimumWidth(24);
-	_transformToolBar->addWidget(_transformLabel);
-
-	auto makeSpinBox = [this](QLabel*& lbl, const QString& axisName, QDoubleSpinBox*& sb, int axis) {
-		lbl = new QLabel(axisName, _transformToolBar);
-		lbl->setContentsMargins(4, 0, 2, 0);
-		_transformToolBar->addWidget(lbl);
-		sb = new QDoubleSpinBox(_transformToolBar);
-		// Two decimals: positions are floats, which can't hold a third far from the origin (at 65 km
-		// the step is about 8 mm), so more would only show noise
-		sb->setDecimals(2);
-		sb->setRange(-99999.99, 99999.99);
-		sb->setFixedWidth(96);
-		sb->setKeyboardTracking(false);
-		_transformToolBar->addWidget(sb);
-		// editingFinished also fires when focus just passes through the box, so it applies only after
-		// the user typed in it. Comparing values instead would break typing the shown value to put
-		// every marked object on it. textEdited fires for user edits only, never for setValue().
-		if (auto* edit = sb->findChild<QLineEdit*>()) {
-			connect(edit, &QLineEdit::textEdited, sb, [box = sb]() { box->setProperty("fred_typed", true); });
-		}
-		connect(sb, &QDoubleSpinBox::editingFinished, this, [this, box = sb, axis]() {
-			if (box->property("fred_typed").toBool()) {
-				box->setProperty("fred_typed", false);
-				onTransformEditingFinished(axis);
-			}
-			// editingFinished fires on Enter and on focus-out. Only Enter leaves the box
-			// focused, and then hand focus back to the viewport so its keys work again;
-			// Tab/click-away already moved focus where the user wanted it.
-			if (box->hasFocus())
-				ui->centralWidget->setFocus(Qt::OtherFocusReason);
-		});
-		// Arrow steps (buttons, Up/Down, wheel) apply immediately so the object moves as
-		// the user clicks. With keyboard tracking off, valueChanged doesn't fire per typed
-		// digit, only per step or on commit. The focus check skips the values
-		// onUpdateTransformBar() pushes in, which it only ever sets on unfocused boxes.
-		// An unchanged apply records no undo step, so Enter re-applying is harmless.
-		connect(sb, &QDoubleSpinBox::valueChanged, this, [this, box = sb, axis]() {
-			if (box->hasFocus())
-				onTransformEditingFinished(axis);
-		});
-	};
-
-	makeSpinBox(_transformLabelA, tr("X"), _transformA, 0);
-	makeSpinBox(_transformLabelB, tr("Y"), _transformB, 1);
-	makeSpinBox(_transformLabelC, tr("Z"), _transformC, 2);
-
-	// ---- Object radius (read-only) -----------------------------------------
-	addFixedSpacer(8);
-
-	auto* radiusStaticLabel = new QLabel(tr("Radius:"), _transformToolBar);
-	radiusStaticLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(radiusStaticLabel);
-
-	_transformRadiusLabel = new QLabel(tr("--"), _transformToolBar);
-	_transformRadiusLabel->setFixedWidth(64);
-	_transformRadiusLabel->setToolTip(tr("Bounding radius of the selected object"));
-	_transformToolBar->addWidget(_transformRadiusLabel);
-
-	addFixedSpacer(8);
-
-	// ---- Layer selector ----------------------------------------------------
-	auto* layerLabel = new QLabel(tr("Layer:"), _transformToolBar);
-	layerLabel->setContentsMargins(0, 0, 4, 0);
-	_transformToolBar->addWidget(layerLabel);
-
-	_transformLayerCombo = new QComboBox(_transformToolBar);
-	_transformLayerCombo->setFixedWidth(130);
-	_transformLayerCombo->setToolTip(tr("Layer of the selected object(s). Choosing a layer moves all marked objects to it."));
-	_transformToolBar->addWidget(_transformLayerCombo);
-	connect(_transformLayerCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
-		if (idx < 0 || !_viewport) return;
-		SCP_string layerName = _transformLayerCombo->itemText(idx).toUtf8().constData();
-		SCP_vector<fso::fred::ObjectLayerChange> changes;
-		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
-			if (!p->flags[Object::Object_Flags::Marked]) continue;
-			SCP_string before = _viewport->getObjectLayerName(OBJ_INDEX(p));
-			if (before != layerName)
-				changes.push_back({p->signature, std::move(before), layerName});
-		}
-		_viewport->moveMarkedObjectsToLayer(layerName, nullptr);
-		if (!changes.empty())
-			_mainStack->push(new fso::fred::MoveLayerCommand(std::move(changes), _viewport, fred));
-		else
-			fred->missionChanged();
-	});
-
-	addFixedSpacer(12);
-
-	// addToolBar is intentionally NOT called here... added after restoreState() in setEditor().
+	connect(cyclePivot, &QAction::triggered, this, [this]() { _transformBar->cyclePivotMode(); });
 }
 
 void FredView::onUpdateTransformBar() {
-	const int  curObj     = fred->currentObject;
-	const int  numMarked  = fred->getNumMarked();
-	const bool valid      = query_valid_object(curObj);
-	const bool rotateMode = _viewport->Editing_mode == CursorMode::Rotating;
-	const bool selectMode = _viewport->Editing_mode == CursorMode::Selecting;
-
 	// Drop a dangling environment selection whose entity no longer exists.
-	// Safe here — this runs on idle, not during a paint.
+	// Safe here, this runs on idle and not during a paint.
 	if (fred->currentEnvironment == EnvironmentObject::VolumetricNebula &&
 		!(The_mission.volumetrics.has_value() && The_mission.volumetrics->get_enabled())) {
 		fred->clearEnvironment();
@@ -2013,224 +1840,17 @@ void FredView::onUpdateTransformBar() {
 		fred->clearEnvironment();
 	}
 
-	// Environment position editing. Volumetric: single center. Asteroid: the
-	// selected handle (defaults to the field's outer-box center) with per-axis
-	// editability — a face handle moves along one axis only.
-	const bool volEnv = fred->currentEnvironment == EnvironmentObject::VolumetricNebula &&
-		The_mission.volumetrics.has_value();
-	vec3d astPos{};
-	int astAxes = 0;
-	const bool astEnv = fred->currentEnvironment == EnvironmentObject::AsteroidField &&
-		_viewport->asteroidSpinboxTarget(&astPos, &astAxes);
-	const bool envSelected = volEnv || astEnv;
-	const int  rawType    = valid ? Objects[curObj].type : -1;
-	const bool isShip     = valid && (rawType == OBJ_SHIP || rawType == OBJ_START);
-
-	// ---- Spin box labels and ranges ----------------------------------------
-	if (rotateMode) {
-		_transformLabel->setText(tr("Ori"));
-		_transformLabelA->setText(tr("H"));
-		_transformLabelB->setText(tr("P"));
-		_transformLabelC->setText(tr("B"));
-		_transformA->setRange(-360.0, 360.0);
-		_transformB->setRange(-360.0, 360.0);
-		_transformC->setRange(-360.0, 360.0);
-	} else {
-		_transformLabel->setText(tr("Pos"));
-		_transformLabelA->setText(tr("X"));
-		_transformLabelB->setText(tr("Y"));
-		_transformLabelC->setText(tr("Z"));
-		_transformA->setRange(-99999.99, 99999.99);
-		_transformB->setRange(-99999.99, 99999.99);
-		_transformC->setRange(-99999.99, 99999.99);
-	}
-
-	const bool editable = valid && !selectMode;
-	// a locked current object (or one docked to a locked ship) can't be moved or turned
-	const bool boxesEditable = editable && !Editor::isTransformHeld(curObj);
-	_transformA->setEnabled(boxesEditable);
-	_transformB->setEnabled(boxesEditable);
-	_transformC->setEnabled(boxesEditable);
-
-	if (volEnv) {
-		// A volumetric has position but no orientation, so its spinboxes are
-		// editable only in Move mode and locked out in Rotate mode. (The IFF and
-		// Layer combos below already disable because nothing is object-selected.)
-		const bool envMove = _viewport->Editing_mode == CursorMode::Moving;
-		_transformA->setEnabled(envMove);
-		_transformB->setEnabled(envMove);
-		_transformC->setEnabled(envMove);
-	} else if (astEnv) {
-		// Asteroid handle: editable in Move mode, and only on the axes this
-		// handle can move (face handles are single-axis; corners/centers all 3).
-		const bool envMove = _viewport->Editing_mode == CursorMode::Moving;
-		_transformA->setEnabled(envMove && (astAxes & 0x1));
-		_transformB->setEnabled(envMove && (astAxes & 0x2));
-		_transformC->setEnabled(envMove && (astAxes & 0x4));
-	}
-
-	// ---- Pivot mode: per-mode preference ----
-	// When the cursor mode changes, restore the last pivot mode used in that mode.
-	const int curModeInt = static_cast<int>(_viewport->Editing_mode);
-	if (curModeInt != _tbCachedCursorMode) {
-		_tbCachedCursorMode = curModeInt;
-		if (_viewport->Editing_mode == CursorMode::Moving)
-			_viewport->Pivot_mode = _tbPivotMove;
-		else if (_viewport->Editing_mode == CursorMode::Rotating)
-			_viewport->Pivot_mode = _tbPivotRotate;
-		// Select mode: leave Pivot_mode unchanged
-	}
-	// checking an action doesn't emit triggered, so this only updates the button
-	_pivotActions[static_cast<int>(_viewport->Pivot_mode)]->setChecked(true);
-	_transformPivotBtn->setEnabled(editable);
-
-	// ---- IFF combo: populate lazily once Iff_info is loaded by the game tables --
-	if (!_tbIffPopulated && !Iff_info.empty()) {
-		_tbIffPopulated = true;
-		QSignalBlocker bl(_transformIffCombo);
-		for (const auto& iff : Iff_info)
-			_transformIffCombo->addItem(QString::fromUtf8(iff.iff_name));
-	}
-
-	// Find common IFF among marked ships; -1 means mixed or no ship selected.
-	int  iffIndex    = -1;
-	bool anyShip     = isShip;
-	if (numMarked > 1) {
-		anyShip = false;
-		int firstIff = -2;
-		bool allSame = true;
-		for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
-			if (!p->flags[Object::Object_Flags::Marked]) continue;
-			if (p->type != OBJ_SHIP && p->type != OBJ_START) continue;
-			anyShip = true;
-			int team = Ships[p->instance].team;
-			if (firstIff == -2) { firstIff = team; }
-			else if (team != firstIff) { allSame = false; }
-		}
-		if (anyShip && allSame && firstIff >= 0) iffIndex = firstIff;
-	} else if (isShip) {
-		iffIndex = Ships[Objects[curObj].instance].team;
-	}
-	_transformIffCombo->setEnabled(anyShip);
-	{
-		QSignalBlocker bl(_transformIffCombo);
-		_transformIffCombo->setCurrentIndex(iffIndex);  // -1 = blank for mixed
-	}
-
-	// ---- Radius display: object radius for single, selection bounding radius for multi --
-	if (valid && numMarked <= 1) {
-		_transformRadiusLabel->setText(QString::number(static_cast<double>(Objects[curObj].radius), 'f', 1));
-	} else if (numMarked > 1 && obj_used_list.next != nullptr) {
-		vec3d center;
-		float radius;
-		if (get_object_bounds(true, &center, &radius)) {
-			_transformRadiusLabel->setText(QString::number(static_cast<double>(radius), 'f', 1));
-		} else {
-			_transformRadiusLabel->setText(tr("--"));
-		}
-	} else {
-		_transformRadiusLabel->setText(tr("--"));
-	}
-
-	// ---- Layer combo -------------------------------------------------------
-	// Rebuild contents only when layer structure has changed.
-	if (_tbLayerComboDirty) {
-		const auto layerNames = _viewport->getLayerNames();
-		QSignalBlocker bl(_transformLayerCombo);
-		_transformLayerCombo->clear();
-		for (const auto& n : layerNames)
-			_transformLayerCombo->addItem(QString::fromUtf8(n.c_str()));
-		_tbLayerComboDirty = false;
-	}
-
-	const bool anySelected = valid || numMarked > 0;
-	_transformLayerCombo->setEnabled(anySelected);
-
-	// Find common layer index; -1 = blank for mixed layers.
-	int layerIdx = -1;
-	if (anySelected) {
-		if (numMarked <= 1 && valid) {
-			QString ln = QString::fromUtf8(_viewport->getObjectLayerName(curObj).c_str());
-			layerIdx = _transformLayerCombo->findText(ln);
-		} else if (numMarked > 1) {
-			int firstLyr = -2;
-			bool allSame = true;
-			for (object* p = GET_FIRST(&obj_used_list); p != END_OF_LIST(&obj_used_list); p = GET_NEXT(p)) {
-				if (!p->flags[Object::Object_Flags::Marked]) continue;
-				int objIdx = static_cast<int>(p - Objects);
-				int idx = _transformLayerCombo->findText(
-					QString::fromUtf8(_viewport->getObjectLayerName(objIdx).c_str()));
-				if (firstLyr == -2) { firstLyr = idx; }
-				else if (idx != firstLyr) { allSame = false; break; }
-			}
-			if (allSame && firstLyr >= 0) layerIdx = firstLyr;
-		}
-	}
-	{
-		QSignalBlocker bl(_transformLayerCombo);
-		_transformLayerCombo->setCurrentIndex(layerIdx);
-	}
-
-	// ---- Spin box values ---------------------------------------------------
-	auto setIfUnfocused = [](QDoubleSpinBox* sb, double val) {
-		if (!sb->hasFocus()) sb->setValue(val);
-	};
-
-	if (envSelected) {
-		if (rotateMode) {
-			// No orientation; the spinboxes are disabled in this mode — show 0.
-			setIfUnfocused(_transformA, 0.0);
-			setIfUnfocused(_transformB, 0.0);
-			setIfUnfocused(_transformC, 0.0);
-		} else if (volEnv) {
-			const vec3d& p = The_mission.volumetrics->getPos();
-			setIfUnfocused(_transformA, p.xyz.x);
-			setIfUnfocused(_transformB, p.xyz.y);
-			setIfUnfocused(_transformC, p.xyz.z);
-		} else {  // astEnv
-			setIfUnfocused(_transformA, astPos.xyz.x);
-			setIfUnfocused(_transformB, astPos.xyz.y);
-			setIfUnfocused(_transformC, astPos.xyz.z);
-		}
-		return;
-	}
-
-	// Object values (single selection only).
-	if (!valid) return;
-
-	if (rotateMode) {
-		angles ang{};
-		vm_extract_angles_matrix(&ang, &Objects[curObj].orient);
-		setIfUnfocused(_transformA, fl_degrees(ang.h));
-		setIfUnfocused(_transformB, fl_degrees(ang.p));
-		setIfUnfocused(_transformC, fl_degrees(ang.b));
-	} else {
-		const vec3d& pos = Objects[curObj].pos;
-		setIfUnfocused(_transformA, pos.xyz.x);
-		setIfUnfocused(_transformB, pos.xyz.y);
-		setIfUnfocused(_transformC, pos.xyz.z);
-	}
+	_transformBar->update();
 }
 
-void FredView::setPivotMode(PivotMode mode) {
-	if (!_viewport)
-		return;
-	_viewport->Pivot_mode = mode;
-	if (_viewport->Editing_mode == CursorMode::Moving)
-		_tbPivotMove = mode;
-	else if (_viewport->Editing_mode == CursorMode::Rotating)
-		_tbPivotRotate = mode;
-	_pivotActions[static_cast<int>(mode)]->setChecked(true);
-}
-
-void FredView::onTransformEditingFinished(int axis) {
+void FredView::onTransformEditingFinished(int axis, double boxValue) {
 	// Only the axis whose box was edited is applied (X/Y/Z, or heading/pitch/bank). The other two
 	// keep each object's real values: lining several ships up on Y leaves their X and Z alone, and
 	// the boxes' rounded display never rounds an axis nobody touched.
 	if (axis < 0 || axis > 2)
 		return;
-	const QDoubleSpinBox* boxes[] = {_transformA, _transformB, _transformC};
-	const auto value = static_cast<float>(boxes[axis]->value());
+	// The toolbar owns the boxes and passes the value it holds.
+	const auto value = static_cast<float>(boxValue);
 	// heading, pitch, bank in box order
 	auto angle = [axis](angles& a) -> float& { return axis == 0 ? a.h : (axis == 1 ? a.p : a.b); };
 
@@ -2425,11 +2045,18 @@ void FredView::ensureViewportFocus() {
 			return;
 		}
 
+		// Do not take the focus from a transform bar box while the user types a value, or from a
+		// transform bar control reached with Tab. A click in the viewport gives the focus back, and
+		// so do Enter and Escape in a box.
+		if (_transformBar != nullptr && _transformBar->keepsFocus(focusedWidget)) {
+			return;
+		}
+
 		// Don't steal focus from dock widget children -- the user is intentionally
 		// interacting with a panel (search bar, buttons, checkboxes, etc.). In a toolbar only
-		// text-entry widgets keep focus, e.g. the transform bar's X/Y/Z spin boxes; this runs
-		// every idle tick, so they could never be typed into. A spin box is itself the focus
-		// widget (its internal line edit proxies focus to it), so check for both types.
+		// text-entry widgets keep focus, e.g. the FOV box, which the toolbar widget above does not
+		// know about; this runs every idle tick, so they could never be typed into. A spin box is
+		// itself the focus widget (its internal line edit proxies focus to it), so check both types.
 		// Toolbar combos still hand focus back so keys after a pick reach the viewport.
 		const bool isTextField = qobject_cast<QLineEdit*>(focusedWidget) != nullptr ||
 			qobject_cast<QAbstractSpinBox*>(focusedWidget) != nullptr;
@@ -2462,6 +2089,43 @@ void FredView::enforceSideDockAreas()
 
 bool FredView::isMissionModified() const {
 	return _missionModified;
+}
+
+void FredView::registerMissionToolDialog(QWidget* dialog, std::function<QWidget*()> reopen)
+{
+	_missionToolDialogs.erase(std::remove_if(_missionToolDialogs.begin(),
+								  _missionToolDialogs.end(),
+								  [](const MissionToolDialog& tool) { return tool.dialog.isNull(); }),
+		_missionToolDialogs.end());
+	_missionToolDialogs.push_back({dialog, std::move(reopen)});
+}
+
+// tool models copy the mission when built, so open tools are rebuilt around a load instead of kept
+bool FredView::closeMissionToolDialogs(SCP_vector<ClosedToolDialog>& closed)
+{
+	const auto open = _missionToolDialogs;
+	for (const auto& tool : open) {
+		if (tool.dialog.isNull()) {
+			continue;
+		}
+		const auto geometry = tool.dialog->saveGeometry();
+		if (!tool.dialog->close()) {
+			return false;
+		}
+		closed.push_back({tool.reopen, geometry});
+		// delete now, not at the next event loop pass, or the reopen would find this instance still alive
+		delete tool.dialog.data();
+	}
+	return true;
+}
+
+void FredView::reopenMissionToolDialogs(const SCP_vector<ClosedToolDialog>& closed)
+{
+	for (const auto& tool : closed) {
+		if (auto* dialog = tool.reopen()) {
+			dialog->restoreGeometry(tool.geometry);
+		}
+	}
 }
 
 bool FredView::maybePromptToSaveMissionChanges(const QString& actionDescription) {
@@ -2905,7 +2569,7 @@ void FredView::initializePopupMenus() {
 		if (query_valid_object(obj) && (Objects[obj].type == OBJ_SHIP || Objects[obj].type == OBJ_START)) {
 			int wing = Ships[Objects[obj].instance].wingnum;
 			if (wing >= 0) {
-				fred->mark_wing(wing);
+				fred->mark_wing(wing, Editor::LockedObjects::Skip);
 			}
 		}
 	});
@@ -3167,6 +2831,9 @@ bool FredView::event(QEvent* event) {
 			event->accept();
 			return true;
 		}
+		if (acceptTabInField(keyEvent)) {
+			return true;
+		}
 		return QMainWindow::event(event);
 	}
 	case QEvent::WindowActivate:
@@ -3179,7 +2846,13 @@ bool FredView::event(QEvent* event) {
 		return QMainWindow::event(event);
 	}
 }
-bool FredView::eventFilter(QObject* watched, QEvent* event) {
+bool FredView::eventFilter(QObject* watched, QEvent* event)
+{
+	// a floating panel is its own window, so its key events never reach FredView::event
+	if (event->type() == QEvent::ShortcutOverride && acceptTabInField(static_cast<QKeyEvent*>(event))) {
+		return true;
+	}
+
 	// Decide, per Ctrl+Z/Y press, whether a focused text editor should keep the key for its own
 	// text undo or whether it should fall through to the application-wide mission undo/redo.
 	if (event->type() == QEvent::ShortcutOverride) {
@@ -3233,10 +2906,11 @@ void FredView::closeEvent(QCloseEvent* event) {
 	QSettings settings;
 	settings.setValue("FredView/mainWindowState",      saveState());
 	settings.setValue("FredView/geometry",             saveGeometry());
-	settings.setValue("FredView/transformPivotMove",   static_cast<int>(_tbPivotMove));
-	settings.setValue("FredView/transformPivotRotate", static_cast<int>(_tbPivotRotate));
-	settings.setValue("FredView/constraintMove",       _constraintMove);
-	settings.setValue("FredView/constraintRotate",     _constraintRotate);
+	// The pivot preference belongs to the toolbar widget, which writes it itself.
+	if (_transformBar != nullptr)
+		_transformBar->saveSettings();
+	settings.setValue("FredView/constraintMove",   _constraintMove);
+	settings.setValue("FredView/constraintRotate", _constraintRotate);
 	// Camera speeds are persisted on change in onUpdateViewSpeeds(), so no need to save them here.
 
 	// The campaign editor saves to its own file, so close it first: that asks about unsaved
@@ -3248,10 +2922,14 @@ void FredView::closeEvent(QCloseEvent* event) {
 		}
 	}
 
-	if (!maybePromptToSaveMissionChanges(tr("closing QtFRED"))) {
+	// tools close first so their unapplied edits are offered before the save question, as on New/Open
+	SCP_vector<ClosedToolDialog> toolDialogs;
+	auto reopenToolDialogs = ::util::finally([&toolDialogs]() { reopenMissionToolDialogs(toolDialogs); });
+	if (!closeMissionToolDialogs(toolDialogs) || !maybePromptToSaveMissionChanges(tr("closing QtFRED"))) {
 		event->ignore();
 		return;
 	}
+	reopenToolDialogs.disable();
 	disconnect();
 	QMainWindow::closeEvent(event);
 
@@ -3334,26 +3012,6 @@ void FredView::onUpdateViewSpeeds() {
 	ui->actionRotx12->setChecked(_viewport->camera.getPhysicsRot() == 25);
 	ui->actionRotx25->setChecked(_viewport->camera.getPhysicsRot() == 50);
 	ui->actionRotx50->setChecked(_viewport->camera.getPhysicsRot() == 100);
-
-	// Keep the bottom-bar combos in sync (covers changes made via keyboard shortcuts or menu).
-	if (_transformMoveSpeedCombo) {
-		QSignalBlocker bl(_transformMoveSpeedCombo);
-		for (int i = 0; i < _transformMoveSpeedCombo->count(); ++i) {
-			if (_transformMoveSpeedCombo->itemData(i).toInt() == _viewport->camera.getPhysicsSpeed()) {
-				_transformMoveSpeedCombo->setCurrentIndex(i);
-				break;
-			}
-		}
-	}
-	if (_transformRotSpeedCombo) {
-		QSignalBlocker bl(_transformRotSpeedCombo);
-		for (int i = 0; i < _transformRotSpeedCombo->count(); ++i) {
-			if (_transformRotSpeedCombo->itemData(i).toInt() == _viewport->camera.getPhysicsRot()) {
-				_transformRotSpeedCombo->setCurrentIndex(i);
-				break;
-			}
-		}
-	}
 
 	// Persist immediately when a speed changes (via toolbar, menu, or keyboard) so the choice
 	// survives even an unclean exit. Only writes on an actual change to avoid per-idle churn.
@@ -3653,17 +3311,22 @@ namespace {
 // Opens a single instance of a dialog parented to `parent`, wired for
 // delete-on-close.  If an instance is already open, it is raised and focused
 // rather than creating a second one.  Returns the newly-created dialog, or
-// nullptr if an existing instance was reused (so callers can do extra one-time
-// setup only on first open).
+// nullptr if an existing instance was reused.  First-open setup belongs in
+// `setup`, which also runs when the dialog is reopened after a mission load.
 //
 // Single-instance is also required by the undo system: two open copies of the
 // same modeless editor would let their apply-undo commands interleave on the
 // main stack, so whichever is OK'd last would silently clobber the other.
 //
 // Any constructor arguments beyond the viewport (e.g. the FredView* that
-// VariableDialog needs for undo-group access) are forwarded after `viewport`.
+// VariableDialog needs for undo-group access) are forwarded after `setup`.
 template <typename DialogT, typename... Args>
-DialogT* showSingleInstanceDialog(FredView* parent, EditorViewport* viewport, Args&&... args) {
+DialogT* showSingleInstanceDialog(FredView* parent,
+	EditorViewport* viewport,
+	bool showsMissionData = true,
+	const std::function<void(DialogT*)>& setup = {},
+	Args&&... args)
+{
 	if (auto* existing = parent->findChild<DialogT*>(QString(), Qt::FindDirectChildrenOnly)) {
 		existing->raise();
 		existing->activateWindow();
@@ -3671,6 +3334,21 @@ DialogT* showSingleInstanceDialog(FredView* parent, EditorViewport* viewport, Ar
 	}
 	auto* dialog = new DialogT(parent, viewport, std::forward<Args>(args)...);
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	if (setup) {
+		setup(dialog);
+	}
+	if (showsMissionData) {
+		// The extra constructor arguments are captured by value, so a reopen after a mission load
+		// builds the dialog exactly as this call did.
+		parent->registerMissionToolDialog(dialog,
+			[parent, viewport, setup, saved = std::make_tuple(args...)]() -> QWidget* {
+				return std::apply(
+					[&](const auto&... forwarded) {
+						return showSingleInstanceDialog<DialogT>(parent, viewport, true, setup, forwarded...);
+					},
+					saved);
+			});
+	}
 	dialog->show();
 	return dialog;
 }
@@ -3737,7 +3415,9 @@ void FredView::showErrorTarget(const ErrorTarget& target) {
 			statusBar()->showMessage(tr("That wing no longer exists."), 5000);
 			return;
 		}
-		fred->mark_wing(wing); // selects the whole wing, leader as the current object
+		// A locked ship cannot be marked at all, so the wing is selected without it and the
+		// first unlocked ship becomes current.
+		fred->mark_wing(wing, Editor::LockedObjects::Skip); // whole wing, leader as current object
 		if (query_valid_object(fred->currentObject))
 			_viewport->view_object(fred->currentObject);
 		on_actionWings_triggered(false);
@@ -3784,11 +3464,15 @@ void FredView::on_actionAsteroid_Field_triggered(bool) {
 }
 
 void FredView::editAsteroidField() {
-	// Single-instance for the same reason as the volumetric editor: two live
-	// copies would interleave apply/undo commands.
-	if (auto* asteroidFieldEditor = showSingleInstanceDialog<dialogs::AsteroidEditorDialog>(this, _viewport)) {
-		connect(asteroidFieldEditor, &QDialog::finished, this, [this]() { fred->updateAllViewports(); });
-	}
+	// Single-instance for the same reason as the volumetric editor: two live copies would
+	// interleave apply/undo commands. The setup callback runs on a reopen after a mission load
+	// too, so the refresh connection is not lost there.
+	showSingleInstanceDialog<dialogs::AsteroidEditorDialog>(this,
+		_viewport,
+		true,
+		[this](dialogs::AsteroidEditorDialog* asteroidFieldEditor) {
+			connect(asteroidFieldEditor, &QDialog::finished, this, [this]() { fred->updateAllViewports(); });
+		});
 }
 void FredView::on_actionVolumetric_Nebula_triggered(bool)
 {
@@ -3866,7 +3550,8 @@ void FredView::on_actionProps_triggered(bool)
 	}
 }
 void FredView::on_actionCampaign_triggered(bool) {
-	showSingleInstanceDialog<dialogs::CampaignEditorDialog>(this, _viewport);
+	//TODO: Save if Changes
+	showSingleInstanceDialog<dialogs::CampaignEditorDialog>(this, _viewport, false);
 }
 void FredView::on_actionObject_Orientation_triggered(bool) {
 	orientEditorTriggered();
@@ -3886,7 +3571,7 @@ void FredView::on_actionLoadout_triggered(bool) {
 }
 void FredView::on_actionVariables_triggered(bool) {
 	// VariableDialog takes an extra FredView* for undo-group access.
-	showSingleInstanceDialog<dialogs::VariableDialog>(this, _viewport, this);
+	showSingleInstanceDialog<dialogs::VariableDialog>(this, _viewport, true, {}, this);
 }
 
 DialogButton FredView::showButtonDialog(DialogType type,
@@ -4444,7 +4129,7 @@ void FredView::on_actionPrev_Object_triggered(bool) {
 }
 void FredView::on_actionMark_Wing_triggered(bool) {
 	if (fred->cur_wing != -1) {
-		fred->mark_wing(fred->cur_wing);
+		fred->mark_wing(fred->cur_wing, Editor::LockedObjects::Skip);
 	}
 }
 void FredView::on_actionError_Checker_triggered(bool) {
@@ -4537,7 +4222,7 @@ void FredView::on_actionHelp_Topics_triggered(bool) {
 }
 
 void FredView::on_actionAbout_triggered(bool) {
-	showSingleInstanceDialog<dialogs::AboutDialog>(this, _viewport);
+	showSingleInstanceDialog<dialogs::AboutDialog>(this, _viewport, false);
 }
 void FredView::on_actionMission_Statistics_triggered(bool) {
 	showSingleInstanceDialog<dialogs::MissionStatsDialog>(this, _viewport);
@@ -4564,7 +4249,7 @@ void FredView::on_actionMission_Goals_triggered(bool) {
 
 void FredView::on_actionMusic_Player_triggered(bool)
 {
-	showSingleInstanceDialog<dialogs::MusicPlayerDialog>(this, _viewport);
+	showSingleInstanceDialog<dialogs::MusicPlayerDialog>(this, _viewport, false);
 }
 
 void FredView::on_actionCalculate_Relative_Coordinates_triggered(bool) {

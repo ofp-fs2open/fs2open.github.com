@@ -16,6 +16,7 @@
 #include "mission/missioncampaign.h"
 #include "model/model.h"
 #include "object/object.h"
+#include "object/objectdock.h"
 #include "object/waypoint.h"
 #include "parse/sexp.h"
 #include "prop/prop.h"
@@ -490,4 +491,37 @@ bool get_object_bounds(const std::function<bool(const object*)>& include, vec3d*
 	}
 
 	return true;
+}
+
+void object_moved(object* objp)
+{
+	if (objp->type == OBJ_WAYPOINT) {
+		waypoint* wpt = find_waypoint_with_instance(objp->instance);
+		Assert(wpt != nullptr);
+		wpt->set_pos(&objp->pos);
+	}
+
+	if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
+		// move all docked objects docked to me
+		dock_move_docked_objects_to(objp);
+	}
+}
+
+int marked_objects_moved(int first_objnum)
+{
+	object* first = nullptr;
+	if (first_objnum >= 0 && first_objnum < MAX_OBJECTS && Objects[first_objnum].type != OBJ_NONE &&
+		Objects[first_objnum].flags[Object::Object_Flags::Marked]) {
+		first = &Objects[first_objnum];
+		object_moved(first);
+	}
+
+	int count = (first != nullptr) ? 1 : 0;
+	for (auto* objp : list_range(&obj_used_list)) {
+		if (objp != first && objp->flags[Object::Object_Flags::Marked]) {
+			object_moved(objp);
+			count++;
+		}
+	}
+	return count;
 }

@@ -107,7 +107,9 @@ private slots:
 
 protected:
 	void changeEvent(QEvent* e) override;
-	void closeEvent(QCloseEvent* e) override;
+	// reject() replaced OFP's closeEvent(); it finalizes the fog changes the same way, and
+	// QDialog routes a window close through it.
+	void reject() override;
 	// Register/unregister the model with the viewport so background handles are
 	// drawn (and clickable) exactly while this dialog is visible.
 	void showEvent(QShowEvent* e) override;

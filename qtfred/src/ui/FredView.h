@@ -19,12 +19,14 @@
 #include <QtWidgets/QToolButton>
 #include <QtGui/QSurface>
 #include <QCloseEvent>
+#include <QPointer>
 
 #include "missioneditor/missionsave.h"
 
 #include <mission/FredRenderer.h>
 #include <mission/IDialogProvider.h>
 
+#include <functional>
 #include <memory>
 #include <ui/widgets/ObjectComboBox.h>
 
@@ -47,6 +49,7 @@ class PropEditorDialog;
 }
 
 class SceneBrowserPanel;
+class TransformToolBar;
 
 namespace Ui {
 class FredView;
@@ -61,6 +64,7 @@ class FredView: public QMainWindow, public IDialogProvider {
 	void setEditor(Editor* editor, EditorViewport* viewport);
 
 	void loadMissionFile(const QString& pathName, int flags = 0);
+	void registerMissionToolDialog(QWidget* dialog, std::function<QWidget*()> reopen);
 
 	QSurface* getRenderSurface();
 	RenderWidget* getRenderWidget();
@@ -255,6 +259,13 @@ class FredView: public QMainWindow, public IDialogProvider {
 	bool maybePromptToSaveMissionChanges(const QString& actionDescription);
 	bool isMissionModified() const;
 
+	struct ClosedToolDialog {
+		std::function<QWidget*()> reopen;
+		QByteArray geometry;
+	};
+	bool closeMissionToolDialogs(SCP_vector<ClosedToolDialog>& closed);
+	static void reopenMissionToolDialogs(const SCP_vector<ClosedToolDialog>& closed);
+
 	void on_mission_loaded(const std::string& filepath);
 
 	void connectActionToViewSetting(QAction* option, bool* destination);
@@ -344,6 +355,12 @@ class FredView: public QMainWindow, public IDialogProvider {
 
 	std::unique_ptr<Ui::FredView> ui;
 
+	struct MissionToolDialog {
+		QPointer<QWidget> dialog;
+		std::function<QWidget*()> reopen;
+	};
+	SCP_vector<MissionToolDialog> _missionToolDialogs;
+
 	ObjectComboBox* _shipClassBox = nullptr;
 	ObjectComboBox* _propClassBox = nullptr;
 	ObjectComboBox* _otherClassBox = nullptr;
@@ -408,10 +425,11 @@ class FredView: public QMainWindow, public IDialogProvider {
 
 	void initializeTransformBar();
 	void onUpdateTransformBar();
-	// axis: 0, 1 or 2 for the X/Y/Z (or heading/pitch/bank) box that was edited
-	void onTransformEditingFinished(int axis);
-	// Applies a pivot mode to the viewport, the toolbar button, and the current mode's memory
-	void setPivotMode(PivotMode mode);
+	// Writes a value typed or stepped in a transform box. The toolbar owns the boxes and hands the
+	// write here, because it goes through the undo system, the transform locks, the pivot modes and
+	// the environment entities. axis is 0, 1 or 2 for X/Y/Z, or heading/pitch/bank in Rotate mode.
+	void onTransformEditingFinished(int axis, double value);
+
 
 	QToolBar* _contextToolBar = nullptr;
 	QLabel*   _contextLabel   = nullptr;
@@ -425,16 +443,11 @@ class FredView: public QMainWindow, public IDialogProvider {
 	waypoint_list* _ctxCachedSharedWaypointList = nullptr;
 	int            _ctxCachedEnv                = -1;      // EnvironmentObject as int; -1 = uninitialized
 
-	QToolBar*       _transformToolBar    = nullptr;
-	QLabel*         _transformLabel      = nullptr;
-	QLabel*         _transformLabelA     = nullptr;
-	QLabel*         _transformLabelB     = nullptr;
-	QLabel*         _transformLabelC     = nullptr;
-	QDoubleSpinBox* _transformA          = nullptr;
-	QDoubleSpinBox* _transformB          = nullptr;
-	QDoubleSpinBox* _transformC          = nullptr;
-	QComboBox*      _transformMoveSpeedCombo = nullptr;
-	QComboBox*      _transformRotSpeedCombo  = nullptr;
+	// The toolbar itself. Upstream's TransformToolBar fills it with the camera speeds, the pivot
+	// button, the X/Y/Z boxes, the IFF, the radius and the layer combo; the FOV box and the
+	// cutscene playback controls below are inserted into the same toolbar ahead of that section.
+	QToolBar*         _transformToolBar  = nullptr;
+	TransformToolBar* _transformBar      = nullptr;
 	// FOV of the current view in degrees; editable while viewing through an object, or through
 	// a cutscene camera with a set-camera-fov selected (it writes that sexp)
 	QDoubleSpinBox* _transformFovSpin        = nullptr;
@@ -452,16 +465,6 @@ class FredView: public QMainWindow, public IDialogProvider {
 	// Last camera speeds written to QSettings; lets us persist on change instead of only on close.
 	int             _lastSavedCameraSpeedMove = -1;
 	int             _lastSavedCameraSpeedRot  = -1;
-	QComboBox*      _transformIffCombo   = nullptr;
-	QLabel*         _transformRadiusLabel = nullptr;
-	QToolButton*    _transformPivotBtn   = nullptr;
-	QAction*        _pivotActions[3]     = {};      // Group, Individual, Align, in PivotMode order
-	QComboBox*      _transformLayerCombo = nullptr;
-	bool            _tbLayerComboDirty   = true;  // rebuild layer combo only when layer structure changes
-	bool            _tbIffPopulated      = false; // IFF items are populated lazily (tables load after init)
-	PivotMode       _tbPivotMove         = PivotMode::Group; // remembered pivot mode while in move mode
-	PivotMode       _tbPivotRotate       = PivotMode::Group; // remembered pivot mode while in rotate mode
-	int             _tbCachedCursorMode  = -1;    // -1 forces per-mode restore on first update
 
 	void onShipClassSelected(int ship_class);
 	void onPropClassSelected(int prop_class);

@@ -410,7 +410,7 @@ float EditorViewport::viewFov() const {
 			return std::clamp(preview.shot.fov, 0.05f, 2.2f);
 		}
 	}
-	return (camera.getViewpoint() != 0) ? _objectViewFov : FRED_DEFAULT_HTL_FOV;
+	return (camera.getViewpoint() != 0) ? _objectViewFov : EDITOR_DEFAULT_FOV;
 }
 
 void EditorViewport::setObjectViewFov(float fov) {
@@ -445,7 +445,6 @@ void EditorViewport::process_system_keys() {
 void EditorViewport::game_do_frame(const int cur_object_index) {
 	int cmode;
 	vec3d control_pos;
-	object* objp;
 	matrix control_orient;
 
 	if (!incMissionTime()) {
@@ -521,14 +520,7 @@ void EditorViewport::game_do_frame(const int cur_object_index) {
 
 			follow_leader(leader, leader_old_pos, leader_old_orient, camera.getLastRotMat());
 
-			objp = GET_FIRST(&obj_used_list);
-			while (objp != END_OF_LIST(&obj_used_list)) {
-				if (objp->flags[Object::Object_Flags::Marked]) {
-					object_moved(objp);
-				}
-
-				objp = GET_NEXT(objp);
-			}
+			marked_objects_moved(cur_object_index);
 
 			editor->missionChanged();
 		}
@@ -636,7 +628,7 @@ void EditorViewport::game_do_frame(const int cur_object_index) {
 }
 
 void EditorViewport::level_controlled() {
-	int cmode, count = 0;
+	int cmode;
 	object* objp;
 
 	cmode = camera.getControlMode();
@@ -672,18 +664,8 @@ void EditorViewport::level_controlled() {
 			objp = GET_NEXT(objp);
 		}
 
-		objp = GET_FIRST(&obj_used_list);
-		while (objp != END_OF_LIST(&obj_used_list)) {
-			if (objp->flags[Object::Object_Flags::Marked]) {
-				object_moved(objp);
-				count++;
-			}
-
-			objp = GET_NEXT(objp);
-		}
-
 		///! \todo Notify.
-		if (count) {
+		if (marked_objects_moved(editor->currentObject) > 0) {
 			editor->missionChanged();
 		}
 
@@ -694,7 +676,7 @@ void EditorViewport::level_controlled() {
 }
 
 void EditorViewport::verticalize_controlled() {
-	int cmode, count = 0;
+	int cmode;
 	object* objp;
 
 	cmode = camera.getControlMode();
@@ -730,18 +712,8 @@ void EditorViewport::verticalize_controlled() {
 			objp = GET_NEXT(objp);
 		}
 
-		objp = GET_FIRST(&obj_used_list);
-		while (objp != END_OF_LIST(&obj_used_list)) {
-			if (objp->flags[Object::Object_Flags::Marked]) {
-				object_moved(objp);
-				count++;
-			}
-
-			objp = GET_NEXT(objp);
-		}
-
 		///! \todo Notify.
-		if (count) {
+		if (marked_objects_moved(editor->currentObject) > 0) {
 			editor->missionChanged();
 		}
 
@@ -1813,13 +1785,7 @@ int EditorViewport::drag_objects(int x, int y)
 			objp = GET_NEXT(objp);
 		}
 
-		objp = GET_FIRST(&obj_used_list);
-		while (objp != END_OF_LIST(&obj_used_list)) {
-			if (objp->flags[Object::Object_Flags::Marked])
-				object_moved(objp);
-
-			objp = GET_NEXT(objp);
-		}
+		marked_objects_moved(editor->currentObject);
 	}
 
 	editor->missionChanged();
@@ -1888,13 +1854,7 @@ int EditorViewport::drag_rotate_objects(int mouse_dx, int mouse_dy) {
 
 	follow_leader(leader, leader->pos, leader_old_orient, rotmat);
 
-	objp = GET_FIRST(&obj_used_list);
-	while (objp != END_OF_LIST(&obj_used_list)) {
-		if (objp->flags[Object::Object_Flags::Marked])
-			object_moved(objp);
-
-		objp = GET_NEXT(objp);
-	}
+	marked_objects_moved(editor->currentObject);
 
 	editor->missionChanged();
 	return rval;
@@ -1961,12 +1921,9 @@ void EditorViewport::cancel_drag() {
 		objp = GET_NEXT(objp);
 	}
 
-	// The drag carried docked partners along, and they were never backed up: snap them back
-	// to the restored ships (docking geometry fixes a partner's place exactly)
-	for (objp = GET_FIRST(&obj_used_list); objp != END_OF_LIST(&obj_used_list); objp = GET_NEXT(objp)) {
-		if (objp->flags[Object::Object_Flags::Marked])
-			object_moved(objp);
-	}
+	// The drag carried docked partners along, and they were never backed up: snap them back to
+	// the restored ships (docking geometry fixes a partner's place exactly).
+	marked_objects_moved(editor->currentObject);
 
 	button_down = false;
 	moved = false;

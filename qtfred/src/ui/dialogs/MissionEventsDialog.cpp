@@ -277,7 +277,8 @@ MissionEventsDialog::MissionEventsDialog(FredView* parent, EditorViewport* viewp
 			const QString q = QString::fromStdString(note);
 			it->setData(0, sexp_tree_view::NoteRole, q);
 			it->setToolTip(0, q);
-			// white means "no color" in the annotation data, so store no color rather than paint white
+			// An annotation with only a note has no color. An invalid color keeps the theme colors,
+			// so white is stored as no color rather than painted.
 			it->setData(0, sexp_tree_view::BgColorRole, has_color ? QColor(r, g, b) : QColor());
 			sexp_tree_view::applyVisuals(it);
 		});

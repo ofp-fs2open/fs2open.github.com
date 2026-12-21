@@ -37,7 +37,6 @@ bool AsteroidEditorDialogModel::apply()
 		return false;
 	}
 	Asteroid_field = _a_field;
-
 	// If the field was just disabled while it was the selected environment
 	// entity, drop that now-dangling selection.
 	if (Asteroid_field.num_initial_asteroids <= 0 && _editor != nullptr &&
@@ -51,10 +50,11 @@ bool AsteroidEditorDialogModel::apply()
 		_editor->setShowEnvironment(true);
 	}
 
-	// Notify: marks the mission modified and lets dependents refresh — notably
-	// the Scene Browser rebuilds so its "Environment" node's asteroid child
-	// appears/disappears as the field is enabled/disabled.
-	if (_editor != nullptr) {
+	// Notify: marks the mission modified and lets dependents refresh, notably
+	// the Scene Browser, which rebuilds so its "Environment" node's asteroid child
+	// appears or disappears as the field is enabled or disabled. Upstream's
+	// query_modified() guard is kept: an unchanged apply has nothing to announce.
+	if (_editor != nullptr && query_modified()) {
 		_editor->missionChanged();
 	}
 	return true;
