@@ -321,6 +321,7 @@ bool ShipTextureReplacementDialogModel::apply()
 		if (!_multi) {
 			auto& shipp = Ships[_editor->cur_ship];
 			ship_apply_replacement_textures(&shipp, shipp.ship_info_index);
+			shipp.apply_nameplate(); // the call above replaces texture_replace, wiping the nameplate slot
 		} else {
 			object* objp = GET_FIRST(&obj_used_list);
 			while (objp != END_OF_LIST(&obj_used_list)) {
@@ -328,6 +329,7 @@ bool ShipTextureReplacementDialogModel::apply()
 					objp->flags[Object::Object_Flags::Marked]) {
 					auto& shipp = Ships[get_ship_from_obj(objp)];
 					ship_apply_replacement_textures(&shipp, shipp.ship_info_index);
+					shipp.apply_nameplate(); // as above: restore the wiped nameplate slot
 				}
 				objp = GET_NEXT(objp);
 			}

@@ -338,7 +338,7 @@ bool EditorViewport::isObjectShown(const object* ptr) const {
 
 	switch (ptr->type) {
 	case OBJ_WAYPOINT:
-		return Show_waypoints;
+		return view.Show_waypoints;
 	case OBJ_START:
 		return view.Show_starts && view.Show_ships;
 	case OBJ_SHIP:

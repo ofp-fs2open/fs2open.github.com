@@ -4536,8 +4536,8 @@ int Fred_mission_save::save_objects()
 		const bool legacy_nameplate = save_config.save_format == MissionFormat::COMPATIBILITY_MODE &&
 			shipp->nameplate.enabled && shipp->nameplate.use_file && !shipp->nameplate.texture_file.empty();
 
+		bool needs_header = true;
 		if (!Fred_texture_replacements.empty() || legacy_nameplate) {
-			bool needs_header = true;
 			fso_comment_push(";;FSO 3.6.8;;");
 
 			auto write_entry = [&](const char* old_texture, const char* new_texture) {

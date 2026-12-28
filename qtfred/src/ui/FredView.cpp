@@ -5,7 +5,6 @@
 
 #include <ui/util/default_dir.h>
 #include <parse/sexp.h>
-#include <utils/finally.h>
 
 #include <QDir>
 #include <QFileDialog>
@@ -1092,8 +1091,9 @@ void FredView::on_mission_loaded(const std::string& filepath) {
 
 	setCurrentFile(QString::fromStdString(filepath));
 
-	// the recovered changes are not in the mission's file until it is saved
-	_missionModified = recovered;
+	// A recovered autosave is marked modified by the caller once loading returns, since the
+	// recovered changes are not in the mission's own file until it is saved.
+	_missionModified = false;
 
 	if (filepath.empty()) {
 		statusBar()->showMessage(tr("Every great mission starts here. No pressure."));

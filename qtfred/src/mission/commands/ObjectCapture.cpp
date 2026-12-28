@@ -819,7 +819,7 @@ int restoreProp(const CapturedProp& data, Editor* /*editor*/)
 		propp->despawn_cue  = materializeSexpCue(data.despawn_cue_dup);
 		propp->spawn_delay  = data.spawn_delay;
 		propp->despawn_delay = data.despawn_delay;
-		// prop_create seeds replacement_textures from the class table; restore the
+		// the class table entries are applied from the class list, not copied into the prop; restore the
 		// captured set (class + instance) so instance replacements survive undelete.
 		propp->replacement_textures = data.replacement_textures;
 		prop_apply_replacement_textures(propp);

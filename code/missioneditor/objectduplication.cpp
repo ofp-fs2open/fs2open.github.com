@@ -53,9 +53,10 @@ void clone_ship_instance_data(int src_shipnum, int dest_shipnum)
 	// editor-defined per-ship custom data (editor.tbl schema + instance overrides)
 	dest->custom_data = src->custom_data;
 
-	// nameplate settings; the duplicate gets its own bitmap so either ship can change or go away alone
+	// nameplate settings; the duplicate gets its own bitmap so either ship can change or go away alone.
+	// Applied at the end of this function: the texture pass below clears pmi->texture_replace, which is
+	// where the nameplate slot lives, so applying it here would be undone.
 	dest->nameplate = src->nameplate;
-	dest->apply_nameplate();
 
 	// alt name / callsign
 	strcpy_s(Fred_alt_names[dest_shipnum], Fred_alt_names[src_shipnum]);
@@ -245,6 +246,9 @@ void clone_ship_instance_data(int src_shipnum, int dest_shipnum)
 
 	// show the copied entries on the duplicate
 	ship_apply_replacement_textures(dest, dest->ship_info_index);
+
+	// after the texture pass, which replaces the instance's texture_replace object wholesale
+	dest->apply_nameplate();
 }
 
 // Per-prop field handling here MUST stay in sync with:
@@ -263,6 +267,7 @@ void clone_prop_instance_data(int src_prop_id, int dest_prop_id)
 	dest->fred_layer = src->fred_layer;
 	dest->fred_groups = src->fred_groups;
 
+	// the prop's own texture replacement entries; the class table's are applied from the class list
 	dest->replacement_textures = src->replacement_textures;
 	prop_apply_replacement_textures(dest);
 
@@ -272,11 +277,6 @@ void clone_prop_instance_data(int src_prop_id, int dest_prop_id)
 	} else {
 		Objects[dest->objnum].flags.remove(Object::Object_Flags::Collides);
 	}
-
-	// texture replacements (both class and instance entries) and their applied slots
-	dest->replacement_textures = src->replacement_textures;
-	if (!dest->replacement_textures.empty())
-		prop_apply_replacement_textures(dest);
 
 	// spawn/despawn cues - duplicate the sexp tree so the two props don't share nodes, but keep the
 	// shared locked sentinels as-is (duplicating them would defeat the skip-default save logic)

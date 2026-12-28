@@ -2097,7 +2097,7 @@ void ChangePropClassCommand::undo()
         if (n < 0 || Objects[n].type != OBJ_PROP) continue;
         prop* p = prop_id_lookup(Objects[n].instance);
         if (p == nullptr) continue;
-        // Swap the model back, then override change_prop_type's texture reseed and
+        // Swap the model back, then restore the prop's own texture entries, which a class change leaves in place and
         // collision-flag toggle with the exact captured pre-change values.
         if (p->prop_info_index != c.beforeClass)
             change_prop_type(Objects[n].instance, c.beforeClass);
