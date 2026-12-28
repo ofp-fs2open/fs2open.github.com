@@ -16,7 +16,7 @@ typedef struct prop_info {
 	int category_index;                                         // Index of the category this prop belongs to, -1 if it doesn't belong to any category
 	SCP_string pof_file;                                        // Pof filename
 	vec3d closeup_pos;                                          // position for camera when using prop in closeup view (eg briefing and techroom)
-	float closeup_zoom;                                         // zoom when using prop in closeup view (eg briefing and techroom)
+	float closeup_zoom = 0.5f;                                  // zoom when using prop in closeup view (eg briefing and techroom)
 	int bii_index = -1;                                         // briefing icon used when a briefing icon is set to this prop class
 	int model_num = -1;                                         // The model number of the loaded POF
 	int num_detail_levels;                                      // Detail levels of the model
@@ -25,7 +25,7 @@ typedef struct prop_info {
 	flagset<Prop::Info_Flags> flags;                            // Info flags
 	SCP_map<SCP_string, SCP_string> custom_data;                // Custom data for this prop
 	SCP_vector<custom_string> custom_strings;                   // Custom strings for this prop
-	SCP_vector<texture_replace> replacement_textures;           // Class-level texture replacements (from_table == true)
+	SCP_vector<texture_replace> replacement_textures;           // Texture replacements for every prop of this class
 } prop_info;
 
 typedef struct prop {
@@ -42,7 +42,7 @@ typedef struct prop {
 	// glow points
 	SCP_deque<bool> glow_point_bank_active;
 	flagset<Prop::Prop_Flags> flags;
-	SCP_vector<texture_replace> replacement_textures;  // Class + instance texture replacements; only from_table == false entries are saved
+	SCP_vector<texture_replace> replacement_textures;           // This prop's own replacements, applied over its class's
 	// spawn/despawn cues, analogous to ship arrival/departure (spawn is only meaningful in FRED
 	// once the prop exists; despawn is evaluated at runtime).  Delays follow the ship convention:
 	// stored as -seconds in-game (timer not yet set), positive seconds in FRED.
@@ -104,6 +104,12 @@ void prop_delete(object* obj);
 void prop_render(object* obj, model_draw_list* scene);
 
 void props_level_init();
+
+/**
+ * @brief Marks every prop's replacement textures to be loaded with the level
+ */
+void props_page_in();
+
 void props_level_close();
 
 int prop_info_lookup(const char* token);
@@ -112,7 +118,12 @@ prop* prop_id_lookup(int id);
 
 void change_prop_type(int n, int prop_type);
 
-// (Re)build the prop's model instance texture-replace slots from its replacement_textures vector
+/**
+ * @brief Rebuilds a prop's replacement textures from its class's list, then its own
+ *
+ * @note Call this after changing prop::replacement_textures. It discards replacements set any other way
+ *       (for example through the scripting API).
+ */
 void prop_apply_replacement_textures(prop* propp);
 
 prop_category* prop_get_category(int index);

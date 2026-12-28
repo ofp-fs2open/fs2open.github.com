@@ -2078,8 +2078,11 @@ void ShipEditorDialog::on_shipNameEdit_editingFinished()
 		_model->setShipName(newName);
 		const SCP_string appliedName = _model->getShipName();
 
-		// automatically determine or reset the display name
-		_model->setShipDisplayName(Editor::get_display_name_for_text_box(_model->getShipName()));
+		// automatically determine or reset the display name, but only if the rename took:
+		// a refused rename leaves the ship name as it was, and its display name with it
+		if (appliedName != oldName) {
+			_model->setShipDisplayName(Editor::get_display_name_for_text_box(_model->getShipName()));
+		}
 
 		// Only push undo if validation passed, name changed, and single-ship mode
 		if (appliedName != oldName && single) {

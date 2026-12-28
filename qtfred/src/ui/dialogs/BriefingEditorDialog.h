@@ -88,7 +88,7 @@ class BriefingEditorDialog : public QDialog, public SexpTreeEditorInterface {
 	void on_stageNoteButton_clicked();
 
 	void on_defaultMusicWidget_currentIndexChanged(int spooledMusicIdx);
-	void on_musicPackWidget_currentIndexChanged(int spooledMusicIdx);
+	void on_musicPackWidget_currentNameChanged(const QString& name);
 	void on_defaultMusicWidget_playbackStarted();
 	void on_musicPackWidget_playbackStarted();
 

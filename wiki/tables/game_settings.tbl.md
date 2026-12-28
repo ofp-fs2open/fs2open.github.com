@@ -268,6 +268,7 @@ Badges show the version a field or behavior was added in.
 - [$Zero-radius explosions skip fireballs:](#zero-radius-explosions-skip-fireballs)
 - [$Link special-point subsystems to -destroyed submodels:](#link-special-point-subsystems-to--destroyed-submodels)
 - [$Fix collision moment of inertia:](#fix-collision-moment-of-inertia)
+- [$Fix game state push order:](#fix-game-state-push-order)
 - [$Fix density moment of inertia:](#fix-density-moment-of-inertia)
 
 </details>
@@ -326,6 +327,12 @@ If the version targeted in [$Target Version:](#target-version) is equal to or la
 ![FSO 26.2](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-26.2.svg)
 
 - [Fix collision moment of inertia](#fix-collision-moment-of-inertia)
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
+
+- [Fix game state push order](#fix-game-state-push-order)
+
+27.0 is ahead of this engine's own version, so this option is off by default, and a mod cannot switch it on by targeting 27.0 either: the engine refuses to run a mod that targets a version it does not support. Until the engine reaches 27.0, set it explicitly to use it.
 
 ## #GAME SETTINGS
 
@@ -563,6 +570,8 @@ In earlier versions of the code, this option was controlled by $Color head anima
 ### $HUD drop shadows enabled by default:
 
 ![FSO 23.2](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-23.2.svg) If this flag is active, certain elements displayed on the HUD (all text, the main targeting reticle, and the background of the ETS gauges) will have a "drop shadow" effect.  Note that whether or not the flag is active, the player can set this using the "Toggle HUD Drop Shadows" control.
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) This sets the default rather than the live value, so each mission starts with drop shadows as the flag specifies and the player's toggle lasts only for that mission.  The HUD config screen uses the default before the first mission as well.
 - Syntax: ***Boolean***
 - Default Value: ***NO***
 
@@ -1887,6 +1896,17 @@ When set to average, a single lead indicator is drawn in the average of the posi
 ![FSO 26.2](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-26.2.svg)
 
 - Fixes a bug in collision physics where an object's moment of inertia was applied as though the object were facing the inverse of its actual orientation (that is, an orientation that would rotate it back to the identity orientation).  Without this flag, a ship that is not aligned with the coordinate axes may rotate around the wrong axis, or by the wrong amount, when something collides with it.  This applies to collisions among ships, asteroids, and debris.  It does not apply to weapon impacts, which were never affected by the bug.
+- Syntax: ***Boolean***
+- Default Value: ***False***
+
+### $Fix game state push order:
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
+
+- When a game state is pushed onto the stack, the engine leaves the old state before the stack grows, so the `On State End` and `On State About To End` hooks see the state actually being left.
+- Without this, the top of the stack was already the new slot during those hooks, so a `$State:` condition matched whatever was last pushed there. A second visit to the in-mission options menu, for example, fired the options menu's `On State End` hook while leaving gameplay.
+- Turning the flag on changes what those hooks see during a push: a `$State: GS_STATE_GAME_PLAY` hook now runs when the player pauses or opens the options menu. Scripts that treat that hook as the end of the mission need checking before a mod switches this on.
+- With the flag off, the old order is kept, but the new slot is set to `GS_STATE_INVALID` before the old state is left, so nothing matches a stale entry either way.
 - Syntax: ***Boolean***
 - Default Value: ***False***
 

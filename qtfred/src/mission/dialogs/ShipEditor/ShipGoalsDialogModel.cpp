@@ -139,6 +139,8 @@ void ShipGoalsDialogModel::updateItem(int item)
 
 	if (!_multiEdit || _priority[item] >= 0)
 		_goalp[item].priority = _priority[item];
+	else if (_goalp[item].priority < 0)
+		_goalp[item].priority = 50; // what the window shows for an empty slot
 
 	mode = getFirstModeFromComboBox(item);
 	switch (mode) {
@@ -158,6 +160,15 @@ void ShipGoalsDialogModel::updateItem(int item)
 		// return, but don't set the goal
 		return;
 
+	default:
+		break;
+	}
+
+	// each ship keeps its own order until one target is picked for all of them
+	if (_multiEdit && (_object[item] == MIXED_TARGETS || _object[item] == -1))
+		return;
+
+	switch (mode) {
 	case AI_GOAL_WAYPOINTS:
 	case AI_GOAL_WAYPOINTS_ONCE:
 	case AI_GOAL_DISABLE_SHIP:
@@ -175,6 +186,9 @@ void ShipGoalsDialogModel::updateItem(int item)
 		break;
 
 	case AI_GOAL_DESTROY_SUBSYSTEM: {
+		if (_multiEdit && _subsys[item].empty())
+			return;
+
 		if (_subsys[item].empty()) {
 			sprintf(error_message, "Order #%d doesn't have valid subsystem name.  Order will be removed", item + 1);
 			_viewport->dialogProvider->showButtonDialog(DialogType::Information,
@@ -342,9 +356,6 @@ void ShipGoalsDialogModel::updateItem(int item)
 
 	case 0:
 	case (-1 & TYPE_MASK):
-		if (_multiEdit)
-			return;
-
 		sprintf(error_message, "Order #%d doesn't have a valid target.  Order will be removed", item + 1);
 		_viewport->dialogProvider->showButtonDialog(DialogType::Information,
 			"Order Error",
@@ -485,6 +496,9 @@ void ShipGoalsDialogModel::initialize(ai_goal* goals)
 	for (item = 0; item < ED_MAX_GOALS; item++) {
 		flag = 1;
 		_priority[item] = 0;
+		_object[item] = -1;
+		_subsys[item].clear();
+		_dock2[item] = -1;
 		mode = AI_GOAL_NONE;
 
 		if (item < MAX_AI_GOALS) {
@@ -498,6 +512,8 @@ void ShipGoalsDialogModel::initialize(ai_goal* goals)
 
 		_behavior[item] = 0;
 		if (mode != AI_GOAL_NONE) {
+			// an order that isn't in the list is left blank and kept
+			_behavior[item] = -1;
 			i = static_cast<int>(_aiGoalComboData.size());
 			while (i-- > 0) {
 				const auto& set = _aiGoalComboData[i].second;
@@ -567,6 +583,9 @@ void ShipGoalsDialogModel::initialize(ai_goal* goals)
 			break;
 
 		default:
+			if (_behavior[item] < 0) {
+				continue;
+			}
 			Error(LOCATION, "Unhandled AI_GOAL_X #define %d in ship goals dialog box", mode);
 		}
 
@@ -642,7 +661,7 @@ void ShipGoalsDialogModel::initialize(ai_goal* goals)
 		switch (mode) {
 		case AI_GOAL_DOCK:
 			_dock2[item] = -1;
-			if (_object[item]) {
+			if (_object[item] > 0) {
 				docks = fso::fred::Editor::get_docking_list(Ship_info[Ships[_object[item] & DATA_MASK].ship_info_index].model_num);
 				for (i = 0; unsigned(i) < docks.size(); i++) {
 					Assert(_goalp[item].dockee.name);
@@ -687,23 +706,16 @@ void ShipGoalsDialogModel::initializeMulti()
 				for (i = 0; i < ED_MAX_GOALS; i++) {
 					if (behavior[i] != _behavior[i]) {
 						behavior[i] = -1;
-						data[i] = -1;
 					}
 
-					if (data[i] != _object[i]) {
-						data[i] = -1;
-						subsys[i] = -1;
+					if (data[i] != _object[i] || subsys[i] != _subsys[i] || dock2[i] != _dock2[i]) {
+						data[i] = MIXED_TARGETS;
+						subsys[i].clear();
 						dock2[i] = -1;
 					}
 
 					if (priority[i] != _priority[i]) {
 						priority[i] = -1;
-					}
-					if (subsys[i] != _subsys[i]) {
-						subsys[i] = -1;
-					}
-					if (dock2[i] != _dock2[i]) {
-						dock2[i] = -1;
 					}
 				}
 			}
@@ -764,6 +776,12 @@ int ShipGoalsDialogModel::getGoalsSize() const
 
 void ShipGoalsDialogModel::setBehavior(int index, int behavior)
 {
+	// the old target may not fit the new order, so start from the first one in the list
+	if (_behavior[index] != behavior) {
+		_object[index] = -1;
+		_subsys[index].clear();
+		_dock2[index] = -1;
+	}
 	modify(_behavior[index], behavior);
 }
 
@@ -774,6 +792,11 @@ int ShipGoalsDialogModel::getBehavior(int index) const
 
 void ShipGoalsDialogModel::setObject(int index, int objNum)
 {
+	// the old subsystem and bays belong to the old target
+	if (_object[index] != objNum) {
+		_subsys[index].clear();
+		_dock2[index] = -1;
+	}
 	modify(_object[index], objNum);
 }
 

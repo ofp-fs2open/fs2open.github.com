@@ -106,13 +106,9 @@ void object_moved(object* objp);
 // Returns the number of marked objects.
 int marked_objects_moved(int first_objnum = -1);
 
-// Bounding-box midpoint of all (or only marked) objects and the farthest distance from it; false if there are none.
-bool get_object_bounds(bool marked_only, vec3d* center, float* radius);
-
-// Same, over whatever subset `include` accepts.  qtFRED's Zoom Extents frames only the
-// objects it actually draws, which is neither "all" nor "marked": the Layer Manager can
-// hide any of them.
-bool get_object_bounds(const std::function<bool(const object*)>& include, vec3d* center, float* radius);
+// Bounding-box midpoint of the marked objects, or of all objects that shown accepts, and the farthest distance from it;
+// false if there are none.
+bool get_object_bounds(bool marked_only, vec3d* center, float* radius, const std::function<bool(const object*)>& shown = nullptr);
 
 // Resolve a mission filename to its index in Campaign.missions[], lazy-loading the mission's goal/event name lists from disk if the
 // FRED_LOAD_PENDING flag is still set.  Returns -1 if the mission isn't in the campaign.

@@ -1087,10 +1087,7 @@ void brief_render_closeup(int ship_class, float frametime)
 	//setup lights
 	common_setup_room_lights();
 
-	Glowpoint_use_depth_buffer = false;
-
-	model_clear_instance( Closeup_icon->modelnum );
-
+	Glowpoint_override = true;
 
 	// maybe switch off nebula rendering
     auto neb_restore = The_mission.flags[Mission::Mission_Flags::Fullneb];
@@ -1130,6 +1127,8 @@ void brief_render_closeup(int ship_class, float frametime)
 	gr_set_view_matrix(&Eye_position, &Eye_matrix);
 
 	model_render_immediate( &render_info, Closeup_icon->modelnum, Closeup_icon->model_instance_num, &Closeup_orient, &Closeup_pos );
+
+	Glowpoint_override = false;
 
     The_mission.flags.set(Mission::Mission_Flags::Fullneb, neb_restore);
 
@@ -1393,7 +1392,11 @@ int brief_setup_closeup(brief_icon *bi, bool api_access)
 				// needs an instance of its own; props have no techroom animation setup to do
 				if (Closeup_icon->modelnum >= 0 && !pip->replacement_textures.empty()) {
 					Closeup_icon->model_instance_num = model_create_instance(model_objnum_special::OBJNUM_NONE, Closeup_icon->modelnum);
-					model_instance_load_replacement_textures(model_get_instance(Closeup_icon->model_instance_num), pip->replacement_textures);
+					modelinstance_apply_replacement_textures(model_get_instance(Closeup_icon->model_instance_num),
+						pip->replacement_textures,
+						{},
+						pip->name.c_str(),
+						pip->name.c_str());
 				}
 			} else if (sip == nullptr) {
 				Closeup_icon->modelnum = model_load(pof_filename);

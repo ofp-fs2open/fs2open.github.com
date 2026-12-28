@@ -741,7 +741,7 @@ void EditorViewport::level_object(matrix* orient) {
 
 vec3d EditorViewport::selectionMidpoint(int cur_object_index) const
 {
-	vec3d center;
+	vec3d center = ZERO_VECTOR;
 	float radius;
 
 	if (camera.getOrbitSelectionMidpoint() && editor->getNumMarked() > 1 && get_object_bounds(true, &center, &radius)) {
@@ -788,40 +788,7 @@ int EditorViewport::object_check_collision(object* objp, vec3d* p0, vec3d* p1, v
 		return 0;
 	}
 
-	if ((objp->type == OBJ_WAYPOINT) && !view.Show_waypoints) {
-		return 0;
-	}
-
-	if ((objp->type == OBJ_START) && !view.Show_starts) {
-		return 0;
-	}
-
-	if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
-		if (!view.Show_ships) {
-			return 0;
-		}
-
-		if (!view.Show_iff[Ships[objp->instance].team]) {
-			return 0;
-		}
-	}
-
-	if ((objp->type == OBJ_PROP) && !view.Show_props) {
-		return 0;
-	}
-
-	if ((objp->type == OBJ_JUMP_NODE) && !view.Show_jump_nodes) {
-		return 0;
-	}
-
-	if ((objp->type == OBJ_COORDINATE_POINT) && !view.Show_coordinate_points) {
-		return 0;
-	}
-
-	if (objp->flags.any_of(Object::Object_Flags::Hidden, Object::Object_Flags::Locked_from_editing)) {
-		return 0;
-	}
-	if (!isObjectVisibleInLayer(objp)) {
+	if (!isObjectShown(objp) || objp->flags[Object::Object_Flags::Locked_from_editing]) {
 		return 0;
 	}
 
@@ -908,7 +875,7 @@ int EditorViewport::select_object(int cx, int cy) {
 	}
 
 	for (auto objp = GET_FIRST(&obj_used_list); objp != END_OF_LIST(&obj_used_list); objp = GET_NEXT(objp)) {
-		if (!isObjectVisibleInLayer(objp)) {
+		if (!isObjectShown(objp)) {
 			continue;
 		}
 		g3_rotate_vertex(&vt, &objp->pos);
@@ -949,6 +916,10 @@ int EditorViewport::select_object(int cx, int cy) {
 				}
 			}
 		}
+	}
+
+	if (best < 0) {
+		return -1;
 	}
 
 	if ((Selection_lock && !Objects[best].flags[Object::Object_Flags::Marked]) || Objects[best].flags[Object::Object_Flags::Locked_from_editing]) {
@@ -1365,6 +1336,16 @@ bool EditorViewport::isObjectVisibleInLayer(const object* objp) const {
 		return true;
 	}
 	return isLayerVisible(getObjectLayerIndex(OBJ_INDEX(objp)));
+}
+
+
+void EditorViewport::viewFiltersChanged() {
+	for (auto* objp : list_range(&obj_used_list)) {
+		if (objp->flags[Object::Object_Flags::Marked] && !isObjectShown(objp)) {
+			editor->unmarkObject(OBJ_INDEX(objp));
+		}
+	}
+	needsUpdate();
 }
 
 void EditorViewport::drag_rotate_save_backup() {
@@ -1938,13 +1919,8 @@ void EditorViewport::view_universe(bool just_marked) {
 	vertex v;
 	object *ptr;
 
-	auto frames = [this, just_marked](const object* objp) {
-		return just_marked ? objp->flags[Object::Object_Flags::Marked] : isObjectShown(objp);
-	};
-
-	// Upstream bounds every object or every marked one; Zoom Extents has to skip what
-	// the Layer Manager is hiding, so it passes its own test instead.
-	if (!get_object_bounds(frames, &center, &radius))
+	const auto shown = [this](const object* objp) { return isObjectShown(objp); };
+	if (!get_object_bounds(just_marked, &center, &radius, shown))
 		return;
 
 	dist = std::max(radius, fl_sqrt(20.0f)) + 1.0f;
@@ -1953,7 +1929,7 @@ void EditorViewport::view_universe(bool just_marked) {
 
 	ptr = GET_FIRST(&obj_used_list);
 	while (ptr != END_OF_LIST(&obj_used_list)) {
-		if (frames(ptr)) {
+		if (just_marked ? ptr->flags[Object::Object_Flags::Marked] : shown(ptr)) {
 			g3_rotate_vertex(&v, &ptr->pos);
 			Assert(!(v.codes & CC_BEHIND));
 			if (g3_project_vertex(&v) & PF_OVERFLOW)

@@ -520,21 +520,7 @@ void display_ship_info() {
 		else
 			Fred_outline = 0;
 
-		if ((objp->type == OBJ_WAYPOINT) && !Show_waypoints)
-			render = 0;
-
-		if ((objp->type == OBJ_START) && !Show_starts)
-			render = 0;
-
-		if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
-			if (!Show_ships)
-				render = 0;
-
-			if (!Show_iff[Ships[objp->instance].team])
-				render = 0;
-		}
-
-		if (objp->flags[Object::Object_Flags::Hidden])
+		if (!object_shown(objp))
 			render = 0;
 
 		g3_rotate_vertex(&v, &objp->pos);
@@ -1276,7 +1262,7 @@ void move_mouse(int btn, int mdx, int mdy) {
 
 vec3d selection_midpoint()
 {
-	vec3d center;
+	vec3d center = ZERO_VECTOR;
 	float radius;
 
 	if (Orbit_selection_midpoint && Marked > 1 && get_object_bounds(true, &center, &radius)) {
@@ -1404,33 +1390,34 @@ void orbit_camera_zoom(float delta)
 
 // ---------- End orbit camera functions ----------
 
+bool object_shown(const object *objp) {
+	if ((objp->type == OBJ_WAYPOINT) && !Show_waypoints)
+		return false;
+
+	if ((objp->type == OBJ_START) && !Show_starts)
+		return false;
+
+	if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
+		if (!Show_ships || !Show_iff[Ships[objp->instance].team])
+			return false;
+	}
+
+	return !objp->flags[Object::Object_Flags::Hidden];
+}
+
 int object_check_collision(object *objp, vec3d *p0, vec3d *p1, vec3d *hitpos) {
 	mc_info mc;
 
 	if ((objp->type == OBJ_NONE) || (objp->type == OBJ_POINT))
 		return 0;
 
-	if ((objp->type == OBJ_WAYPOINT) && !Show_waypoints)
+	if (!object_shown(objp) || objp->flags[Object::Object_Flags::Locked_from_editing])
 		return 0;
-
-	if ((objp->type == OBJ_START) && !Show_starts)
-		return 0;
-
-	if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
-		if (!Show_ships)
-			return 0;
-
-		if (!Show_iff[Ships[objp->instance].team])
-			return 0;
-	}
 
 	if (objp->type == OBJ_PROP) {
 		if (!Props[objp->instance].has_value())
 			return 0;
 	}
-
-	if (objp->flags.any_of(Object::Object_Flags::Hidden, Object::Object_Flags::Locked_from_editing))
-		return 0;
 
 	mc.model_instance_num = -1;
 
@@ -1734,7 +1721,7 @@ void render_frame() {
 	display_active_ship_subsystem();
 	render_active_rect();
 
-	if (query_valid_object(Cursor_over)) {  // display a tool-tip like infobox
+	if (query_valid_object(Cursor_over) && object_shown(&Objects[Cursor_over])) {  // display a tool-tip like infobox
 		pos = Objects[Cursor_over].pos;
 		inst = Objects[Cursor_over].instance;
 		if ((Objects[Cursor_over].type == OBJ_SHIP) || (Objects[Cursor_over].type == OBJ_START)) {
@@ -1790,7 +1777,10 @@ void render_frame() {
 	gr_set_color(0, 160, 0);
 
 	fred_enable_htl();
-	jumpnode_render_all();
+	for (auto &jn : Jump_nodes) {
+		if (object_shown(jn.GetSCPObject()))
+			jn.Render(&jn.GetSCPObject()->pos);
+	}
 	fred_disable_htl();
 
 	sprintf(buf, "(%.1f,%.1f,%.1f)", eye_pos.xyz.x, eye_pos.xyz.y, eye_pos.xyz.z);
@@ -1950,21 +1940,7 @@ void render_one_model_htl(object *objp) {
 		return;
 	}
 
-	if ((objp->type == OBJ_WAYPOINT) && !Show_waypoints)
-		return;
-
-	if ((objp->type == OBJ_START) && !Show_starts)
-		return;
-
-	if ((objp->type == OBJ_SHIP) || (objp->type == OBJ_START)) {
-		if (!Show_ships)
-			return;
-
-		if (!Show_iff[Ships[objp->instance].team])
-			return;
-	}
-
-	if (objp->flags[Object::Object_Flags::Hidden])
+	if (!object_shown(objp))
 		return;
 
 	rendering_order[render_count] = OBJ_INDEX(objp);
@@ -2007,6 +1983,7 @@ void render_one_model_htl(object *objp) {
 		render_info.set_debug_flags(debug_flags);
 
 		prop* propp = prop_id_lookup(z);
+		render_info.set_replacement_textures(model_get_instance(propp->model_instance_num)->texture_replace);
 
 		if (Fred_outline) {
 			// use a different LOD for the wireframe to reduce visual clutter on high-poly models
@@ -2038,8 +2015,6 @@ void render_one_model_htl(object *objp) {
 		}
 
 		z = objp->instance;
-
-		model_clear_instance(Ship_info[Ships[z].ship_info_index].model_num);
 
 		if (!Lighting_on) {
 			flags |= MR_NO_LIGHTING;
@@ -2251,7 +2226,7 @@ int select_object(int cx, int cy) {
 	ptr = GET_FIRST(&obj_used_list);
 	while (ptr != END_OF_LIST(&obj_used_list)) {
 		g3_rotate_vertex(&vt, &ptr->pos);
-		if (!(vt.codes & CC_BEHIND))
+		if (!(vt.codes & CC_BEHIND) && object_shown(ptr))
 			if (!(g3_project_vertex(&vt) & PF_OVERFLOW)) {
 				hitpos.xyz.x = vt.screen.xyw.x - cx;
 				hitpos.xyz.y = vt.screen.xyw.y - cy;
@@ -2263,6 +2238,10 @@ int select_object(int cx, int cy) {
 			}
 
 		ptr = GET_NEXT(ptr);
+	}
+
+	if (best < 0) {
+		return -1;
 	}
 
 	if ((Selection_lock && !Objects[best].flags[Object::Object_Flags::Marked]) || Objects[best].flags[Object::Object_Flags::Locked_from_editing]) {

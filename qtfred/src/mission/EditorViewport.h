@@ -360,6 +360,8 @@ class EditorViewport {
 	// Whether the user could select ptr in the viewport: shown and not locked from editing. Box
 	// select and Select > Select All / Invert Selection use it.
 	bool isObjectSelectable(const object* ptr) const;
+	// Call after changing the type or IFF filters. Deselects what they hide, so no command acts on it unseen.
+	void viewFiltersChanged();
 
 
 	// viewpoint -> attach camera to current ship.

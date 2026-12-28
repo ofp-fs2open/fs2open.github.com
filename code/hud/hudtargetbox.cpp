@@ -839,7 +839,6 @@ void HudGaugeTargetBox::renderTargetDebris(object *target_objp)
 		vm_vec_copy_scale(&obj_pos,&orient_vec,factor);
 
 		renderTargetSetup(&camera_eye, &camera_orient, 0.5f);
-		model_clear_instance(debrisp->model_num);
 
 		model_render_params render_info;
 
@@ -1004,7 +1003,6 @@ void HudGaugeTargetBox::renderTargetWeapon(object *target_objp)
 		}
 
 		renderTargetSetup(&camera_eye, &camera_orient, View_zoom * (1.0f/3.0f));
-		model_clear_instance(viewed_model_num);
 		
 		model_render_params render_info;
 
@@ -1103,10 +1101,9 @@ void HudGaugeTargetBox::renderTargetWeapon(object *target_objp)
 			render_info.set_color(gauge_color);
 		}
 
-		if (missile_view == TRUE) {
-			if (!Glowpoint_override)
-				Glowpoint_override = true;
+		Glowpoint_override = true;
 
+		if (missile_view == TRUE) {
 			// set glowmap flag here since model_render (etc) require an objnum to handle glowmaps
 			// if we did pass the objnum, we'd also have thrusters drawn in the targetbox
 			if (homing_shipp->flags[Ship::Ship_Flags::Glowmaps_disabled]) {
@@ -1133,9 +1130,7 @@ void HudGaugeTargetBox::renderTargetWeapon(object *target_objp)
 			}
 		}
 
-		if (missile_view == TRUE) {
-			Glowpoint_override = false;
-		}
+		Glowpoint_override = false;
 
 		if ( Monitor_mask >= 0 ) {
 			gr_stencil_set(GR_STENCIL_NONE);
@@ -1220,7 +1215,6 @@ void HudGaugeTargetBox::renderTargetAsteroid(object *target_objp)
 		vm_vec_copy_scale(&obj_pos,&orient_vec,factor);
 
 		renderTargetSetup(&camera_eye, &camera_orient, 0.5f);
-		model_clear_instance(Asteroid_info[asteroidp->asteroid_type].subtypes[pof].model_number);
 		
 		model_render_params render_info;
 
@@ -1280,7 +1274,9 @@ void HudGaugeTargetBox::renderTargetAsteroid(object *target_objp)
 
 		render_info.set_flags(flags | MR_NO_FOGGING);
 
+		Glowpoint_override = true;
 		model_render_immediate( &render_info, Asteroid_info[asteroidp->asteroid_type].subtypes[pof].model_number, &target_objp->orient, &obj_pos );
+		Glowpoint_override = false;
 
 		if ( Monitor_mask >= 0 ) {
 			gr_stencil_set(GR_STENCIL_NONE);
@@ -1360,7 +1356,9 @@ void HudGaugeTargetBox::renderTargetJumpNode(object *target_objp)
 				gr_stencil_set(GR_STENCIL_READ);
 			}
 
+			Glowpoint_override = true;
 			jnp.Render( &obj_pos );
+			Glowpoint_override = false;
 
 			if ( Monitor_mask >= 0 ) {
 				gr_stencil_set(GR_STENCIL_NONE);

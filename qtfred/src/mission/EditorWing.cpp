@@ -175,7 +175,7 @@ int Editor::create_wing()
 			return -1;
 		}
 
-		strcpy_s(Wings[wing].name, dlg->getModel()->getName().c_str());
+		SCP_truncate_copy(Wings[wing].name, dlg->getModel()->getName(), NAME_LENGTH - 4);
 
 		// if this name has a hash, create a default display name
 		if (get_pointer_to_first_hash_symbol(Wings[wing].name))
@@ -513,6 +513,10 @@ bool Editor::rename_wing(int wing, const SCP_string& new_name, bool rename_membe
 		return false;
 	if (Wings[wing].wave_count <= 0)
 		return false;
+
+	// renaming resets the display name, so a name that is not changing is left alone
+	if (new_name == Wings[wing].name)
+		return true;
 
 	auto check = validate_wing_name(new_name, wing);
 	if (!check.ok)

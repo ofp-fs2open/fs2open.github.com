@@ -108,14 +108,14 @@ int Fred_mission_save::autosave_mission_file(char* pathname)
 	return err;
 }
 
-void Fred_mission_save::bypass_comment(const char* comment, const char* end)
+bool Fred_mission_save::bypass_comment(const char* comment, const char* end)
 {
 	char* ch = strstr(raw_ptr, comment);
 	if (ch != nullptr) {
 		if (end != nullptr) {
 			char* ep = strstr(raw_ptr, end);
 			if (ep != nullptr && ep < ch)
-				return;
+				return false;
 		}
 		char* writep = ch;
 		char* readp = strchr(writep, '\n');
@@ -129,6 +129,16 @@ void Fred_mission_save::bypass_comment(const char* comment, const char* end)
 		}
 
 		*writep = '\0';
+		return true;
+	}
+
+	return false;
+}
+
+void Fred_mission_save::bypass_all_comments(const char* comment, const char* end)
+{
+	// each pass deletes one line of the mission text, so the loop ends
+	while (bypass_comment(comment, end)) {
 	}
 }
 
@@ -2551,6 +2561,40 @@ int Fred_mission_save::save_messages()
 	return err;
 }
 
+// The old file moves aside first because Windows can't rename a file over an existing one
+static bool replace_mission_file(const char* savepath, const char* mission_path, bool keep_backup)
+{
+	SCP_string old_path = mission_path;
+	if (keep_backup) {
+		// drop extension
+		const auto ext_pos = old_path.rfind('.');
+		if (ext_pos != SCP_string::npos) {
+			old_path.erase(ext_pos);
+		}
+		old_path += ".bak";
+	} else {
+		old_path += ".saving";
+	}
+	const char* aside = old_path.c_str();
+
+#ifdef _WIN32
+	cf_attrib(mission_path, 0, FILE_ATTRIBUTE_READONLY, CF_TYPE_MISSIONS);
+	cf_attrib(aside, 0, FILE_ATTRIBUTE_READONLY, CF_TYPE_MISSIONS);
+#endif
+	cf_delete(aside, CF_TYPE_MISSIONS);
+	cf_rename(mission_path, aside, CF_TYPE_MISSIONS);
+
+	if (cf_rename(savepath, mission_path, CF_TYPE_MISSIONS) != CF_RENAME_SUCCESS) {
+		cf_rename(aside, mission_path, CF_TYPE_MISSIONS);
+		return false;
+	}
+
+	if (!keep_backup) {
+		cf_delete(aside, CF_TYPE_MISSIONS);
+	}
+	return true;
+}
+
 int Fred_mission_save::save_mission_file(const char* pathname)
 {
 	char savepath[MAX_PATH_LEN];
@@ -2582,25 +2626,8 @@ int Fred_mission_save::save_mission_file(const char* pathname)
 	save_mission_internal(savepath);
 
 	if (!err) {
-		if (save_config.create_bak_file) {
-			char backup_name[MAX_PATH_LEN];
-
-			strcpy_s(backup_name, pathname);
-
-			// drop extension
-			auto ext_ch = strrchr(backup_name, '.');
-			if (ext_ch != nullptr)
-				*ext_ch = 0;
-
-			strcat_s(backup_name, ".bak");
-#ifdef _WIN32
-			cf_attrib(pathname, 0, FILE_ATTRIBUTE_READONLY, CF_TYPE_MISSIONS);
-#endif
-			cf_delete(backup_name, CF_TYPE_MISSIONS);
-			cf_rename(pathname, backup_name, CF_TYPE_MISSIONS);
-			cf_rename(savepath, pathname, CF_TYPE_MISSIONS);
-		} else {
-			cf_rename(savepath, pathname, CF_TYPE_MISSIONS);
+		if (!replace_mission_file(savepath, pathname, save_config.create_bak_file)) {
+			err = -1;
 		}
 	}
 
@@ -2630,9 +2657,10 @@ int Fred_mission_save::save_template_file(const char* pathname)
 	save_mission_internal(savepath);
 
 	if (!err) {
-		// Templates don't get .bak backups; just overwrite directly
-		cf_delete(pathname, CF_TYPE_MISSIONS);
-		cf_rename(savepath, pathname, CF_TYPE_MISSIONS);
+		// Templates don't get .bak backups
+		if (!replace_mission_file(savepath, pathname, false)) {
+			err = -1;
+		}
 	}
 
 	return err;
@@ -4514,7 +4542,7 @@ int Fred_mission_save::save_objects()
 
 			auto write_entry = [&](const char* old_texture, const char* new_texture) {
 				if (needs_header) {
-					if (optional_string_fred("$Texture Replace:")) {
+					if (optional_string_fred("$Texture Replace:", "$Name:")) {
 						parse_comments(1);
 					} else {
 						fout_version("\n$Texture Replace:");
@@ -4523,14 +4551,14 @@ int Fred_mission_save::save_objects()
 					needs_header = false;
 				}
 
-				if (optional_string_fred("+old:")) {
+				if (optional_string_fred("+old:", "$Name:")) {
 					parse_comments(1);
 					fout(" %s", old_texture);
 				} else {
 					fout_version("\n+old: %s", old_texture);
 				}
 
-				if (optional_string_fred("+new:")) {
+				if (optional_string_fred("+new:", "$Name:")) {
 					parse_comments(1);
 					fout(" %s", new_texture);
 				} else {
@@ -4550,9 +4578,16 @@ int Fred_mission_save::save_objects()
 			}
 
 			fso_comment_pop();
-		} else {
+		}
+
+		// this ship wrote no entries, so a header left from removed ones goes too
+		if (needs_header) {
 			bypass_comment(";;FSO 3.6.8;; $Texture Replace:", "$Name:");
 		}
+
+		// a tagged line left behind by a removed entry would pass its version tag on to the next key
+		bypass_all_comments(";;FSO 3.6.8;; +old:", "$Name:");
+		bypass_all_comments(";;FSO 3.6.8;; +new:", "$Name:");
 
 		// end of texture replacement -------------------------------
 
@@ -4672,6 +4707,11 @@ int Fred_mission_save::save_objects()
 		// end of nameplate -----------------------------------------
 
 		fso_comment_pop();
+	}
+
+	// lines of ships not written above (deleted) are left here
+	for (const char* comment : {";;FSO 3.6.8;; $Texture Replace:", ";;FSO 3.6.8;; +old:", ";;FSO 3.6.8;; +new:"}) {
+		bypass_all_comments(comment, "#Wings");
 	}
 
 	fso_comment_pop(true);
@@ -5837,36 +5877,37 @@ int Fred_mission_save::save_props()
 					fout(" %d", p->fred_groups);
 				}
 
-				// texture replacement - only the instance-level entries; class replacements
-				// live in props.tbl and are re-applied on load
-				bool needs_tex_header = true;
-				for (const auto& tr : p->replacement_textures) {
-					if (tr.from_table)
-						continue;
+				// see also check_for_26_3_data()
+				if (!p->replacement_textures.empty()) {
+					fso_comment_push(";;FSO 26.3.0;;");
 
-					if (needs_tex_header) {
-						if (optional_string_fred("$Texture Replace:", "$Name:"))
-							parse_comments(1);
+					if (optional_string_fred("$Texture Replace:", "$Name:"))
+						parse_comments();
+					else
+						fout_version("\n$Texture Replace:");
+
+					for (const auto& tr : p->replacement_textures) {
+						if (optional_string_fred("+old:", "$Name:"))
+							parse_comments();
 						else
-							fout("\n$Texture Replace:");
-
-						needs_tex_header = false;
-					}
-
-					if (optional_string_fred("+old:", "$Name:")) {
-						parse_comments(1);
+							fout_version("\n+old:");
 						fout(" %s", tr.old_texture);
-					} else {
-						fout("\n+old: %s", tr.old_texture);
+
+						if (optional_string_fred("+new:", "$Name:"))
+							parse_comments();
+						else
+							fout_version("\n+new:");
+						fout(" %s", tr.new_texture);
 					}
 
-					if (optional_string_fred("+new:", "$Name:")) {
-						parse_comments(1);
-						fout(" %s", tr.new_texture);
-					} else {
-						fout("\n+new: %s", tr.new_texture);
-					}
+					fso_comment_pop();
+				} else {
+					bypass_comment(";;FSO 26.3.0;; $Texture Replace:", "$Name:");
 				}
+
+				// a tagged line left behind by a removed entry would pass its version tag on to the next key
+				bypass_all_comments(";;FSO 26.3.0;; +old:", "$Name:");
+				bypass_all_comments(";;FSO 26.3.0;; +new:", "$Name:");
 
 				// spawn/despawn cues - only written when non-default so existing prop blocks stay
 				// unchanged (default spawn is always-true, default despawn is never)
@@ -5913,6 +5954,11 @@ int Fred_mission_save::save_props()
 				fso_comment_pop();
 			}
 		}
+	}
+
+	// lines of props not written above (deleted, or skipped by this format) are left here
+	for (const char* comment : {";;FSO 26.3.0;; $Texture Replace:", ";;FSO 26.3.0;; +old:", ";;FSO 26.3.0;; +new:"}) {
+		bypass_all_comments(comment, "#Events");
 	}
 
 	fso_comment_pop(true);

@@ -87,6 +87,7 @@ int HUD_color_alpha = HUD_COLOR_ALPHA_DEFAULT;		// 1 -> HUD_COLOR_ALPHA_USER_MAX
 int HUD_draw     = 1;
 bool HUD_high_contrast = false;										// high or low contrast (for nebula, etc)
 bool HUD_shadows = false;
+bool HUD_shadows_default = false;
 
 // Goober5000
 int HUD_disable_except_messages = 0;
@@ -190,8 +191,6 @@ static bool target_info_default = false;
 static void parse_target_info_func()
 {
 	stuff_boolean(&target_info_default);
-	// An enforced option is never loaded, so the table value has to reach the variable here
-	Extra_target_info = target_info_default;
 }
 
 static auto TargetInfoOption __UNUSED = options::OptionBuilder<bool>("HUD.TargetInfo",
@@ -1557,6 +1556,7 @@ void HUD_init()
 
 	// default to high contrast in the nebula
 	HUD_high_contrast = false;
+	HUD_shadows = HUD_shadows_default;
 	HUD_draw     = 1;
 	HUD_disable_except_messages = 0;
 
@@ -3618,6 +3618,10 @@ void hud_gauge_popup_start(int gauge_index, int time)
 		return;
 	}
 
+	if (Player_ship == nullptr) {
+		return;
+	}
+
 	size_t num_gauges, i;
 
 	if(!Ship_info[Player_ship->ship_info_index].hud_gauges.empty()) {
@@ -3646,6 +3650,10 @@ void hud_gauge_start_flash(int gauge_index)
 	Assert(gauge_index >=0 && gauge_index < NUM_HUD_GAUGES);
 
 	size_t num_gauges, i; 
+
+	if (Player_ship == nullptr) {
+		return;
+	}
 
 	HUD_gauge_flash_duration[gauge_index] = timestamp(HUD_GAUGE_FLASH_DURATION);
 	HUD_gauge_flash_next[gauge_index] = 1;

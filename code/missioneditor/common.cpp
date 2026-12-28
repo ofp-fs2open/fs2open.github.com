@@ -446,22 +446,17 @@ void ai_remove_goal_references(sexp_ref_type type, const char *name)
 	ai_update_goal_references(type, name, nullptr);
 }
 
-bool get_object_bounds(bool marked_only, vec3d* center, float* radius)
+bool get_object_bounds(bool marked_only, vec3d* center, float* radius, const std::function<bool(const object*)>& shown)
 {
-	return get_object_bounds(
-		[marked_only](const object* objp) {
-			return !marked_only || objp->flags[Object::Object_Flags::Marked];
-		},
-		center, radius);
-}
+	const auto skipped = [&](const object* objp) {
+		return marked_only ? !objp->flags[Object::Object_Flags::Marked] : (shown != nullptr && !shown(objp));
+	};
 
-bool get_object_bounds(const std::function<bool(const object*)>& include, vec3d* center, float* radius)
-{
 	vec3d mins = ZERO_VECTOR, maxs = ZERO_VECTOR;
 	bool found = false;
 
 	for (auto* objp : list_range(&obj_used_list)) {
-		if (!include(objp)) {
+		if (skipped(objp)) {
 			continue;
 		}
 		if (!found) {
@@ -484,7 +479,7 @@ bool get_object_bounds(const std::function<bool(const object*)>& include, vec3d*
 	vm_vec_avg(center, &mins, &maxs);
 	*radius = 0.0f;
 	for (auto* objp : list_range(&obj_used_list)) {
-		if (!include(objp)) {
+		if (skipped(objp)) {
 			continue;
 		}
 		*radius = std::max(*radius, vm_vec_dist(center, &objp->pos));

@@ -332,6 +332,11 @@ void parse_prop_table(const char* filename)
 			}
 		}
 
+		// don't clear the list because we could be parsing a TBM
+		if (optional_string("$Texture Replace:")) {
+			parse_texture_replacements(pip->replacement_textures, pip->name.c_str(), true);
+		}
+
 		if (optional_string("$Custom data:")) {
 			parse_string_map(pip->custom_data, "$end_custom_data", "+Val:");
 		}
@@ -456,43 +461,6 @@ void prop_init()
 	Props_inited = true;
 }
 
-void prop_apply_replacement_textures(prop* propp)
-{
-	if (propp == nullptr)
-		return;
-
-	polymodel_instance* pmi = model_get_instance(propp->model_instance_num);
-	if (pmi == nullptr)
-		return;
-
-	// start fresh so removed entries don't linger
-	pmi->texture_replace = std::make_shared<model_texture_replace>();
-
-	if (propp->replacement_textures.empty())
-		return;
-
-	polymodel* pm = model_get(pmi->model_num);
-
-	for (auto& tr : propp->replacement_textures) {
-		// resolve the new texture id if we haven't done so yet (-1 == unresolved)
-		if (tr.new_texture_id == -1) {
-			if (!stricmp(tr.new_texture, "invisible"))
-				tr.new_texture_id = REPLACE_WITH_INVISIBLE;
-			else
-				tr.new_texture_id = bm_load_either(tr.new_texture);
-		}
-
-		// look for matching textures on the model
-		for (int j = 0; j < pm->n_textures; j++) {
-			int tnum = pm->maps[j].FindTexture(tr.old_texture);
-			if (tnum > -1)
-				// new_texture_id is cached in the prop's replacement_textures entry and reused on every
-				// later call, so this must not hand its reference over; each slot takes one of its own
-				pmi->texture_replace->reference(j * TM_NUM_TYPES + tnum, tr.new_texture_id);
-		}
-	}
-}
-
 /**
  * Returns object index of prop.
  * @return -1 means failed.
@@ -596,11 +564,7 @@ int prop_create(const matrix* orient, const vec3d* pos, int prop_type, const cha
 	propp->objnum = objnum;
 
 	propp->model_instance_num = model_create_instance(objnum, pip->model_num);
-
-	// seed and apply any class-level texture replacements (mission/SEXP replacements are layered on later)
-	propp->replacement_textures = pip->replacement_textures;
-	if (!propp->replacement_textures.empty())
-		prop_apply_replacement_textures(propp);
+	prop_apply_replacement_textures(propp);
 
 	object* objp = &Objects[objnum];
 	objp->hull_strength = 0.0f;
@@ -791,12 +755,7 @@ void change_prop_type(int n, int prop_type)
 	// point to new prop data
 	prop_model_change(n, prop_type);
 	sp->prop_info_index = prop_type;
-
-	// the old texture replacements referenced the old class's textures; reseed from the new class.
-	// prop_model_change already gave us a fresh model instance, so only rebuild if there's anything to apply.
-	sp->replacement_textures = pip->replacement_textures;
-	if (!sp->replacement_textures.empty())
-		prop_apply_replacement_textures(sp);
+	prop_apply_replacement_textures(sp);
 
 	// check class-specific flags
 
@@ -804,6 +763,16 @@ void change_prop_type(int n, int prop_type)
 		obj_set_flags(objp, objp->flags - Object::Object_Flags::Collides);
 	else if (pip_orig->flags[Prop::Info_Flags::No_collide])						// changing FROM a no-collision prop class
 		obj_set_flags(objp, objp->flags + Object::Object_Flags::Collides);
+}
+
+void prop_apply_replacement_textures(prop* propp)
+{
+	const auto& pip = Prop_info[propp->prop_info_index];
+	modelinstance_apply_replacement_textures(model_get_instance(propp->model_instance_num),
+		pip.replacement_textures,
+		propp->replacement_textures,
+		pip.name.c_str(),
+		propp->prop_name);
 }
 
 void prop_render(object* obj, model_draw_list* scene)
@@ -821,7 +790,6 @@ void prop_render(object* obj, model_draw_list* scene)
 	auto pmi = model_get_instance(propp->model_instance_num);
 	auto pm = model_get(pmi->model_num);
 
-	model_clear_instance(pip->model_num);
 	model_instance_clear_arcs(pm, pmi);
 
 	uint64_t render_flags = MR_NORMAL;
@@ -920,6 +888,16 @@ void prop_render(object* obj, model_draw_list* scene)
 void props_level_init()
 {
 	Props.clear();
+}
+
+// called while a level is paging in, after the mission's props are made
+void props_page_in()
+{
+	for (const auto& propp : Props) {
+		if (propp.has_value()) {
+			modelinstance_page_in_replacement_textures(model_get_instance(propp->model_instance_num));
+		}
+	}
 }
 
 void props_level_close()

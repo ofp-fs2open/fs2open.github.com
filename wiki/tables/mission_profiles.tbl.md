@@ -220,6 +220,9 @@ Badges show the version a field or behavior was added in. Fields without a badge
 - [$fix fighterbay speed ramp:](#fix-fighterbay-speed-ramp)
 - [$fix achievability for filtered chase orders:](#fix-achievability-for-filtered-chase-orders)
 - [$fix autoaim:](#fix-autoaim)
+- [$fix stranded rearm queue:](#fix-stranded-rearm-queue)
+- [$max player attackers applies to AI ships:](#max-player-attackers-applies-to-ai-ships)
+- [$fix max attackers:](#fix-max-attackers)
 - [$ships intercept mines:](#ships-intercept-mines)
 
 </details>
@@ -246,11 +249,11 @@ If the version targeted in [game_settings.tbl](game_settings.tbl) is the one lis
 | ![FSO 25.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-25.0.svg) | `$fix avoid-shockwave bugs:`, `$purge player-issued form-on-wing after subsequent order:`, `$cancel future waves of any wing launched from an exited ship:` |
 | ![FSO 26.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-26.0.svg) | `$fix 'ignore if dead' flag:` |
 | ![FSO 26.2](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-26.2.svg) | `$no collision avoidance for kamikaze fighters:`, `$fix big ship waypoint completion:`, `$fix shockwave expiring before dealing damage:`, `$fix fighter/bomber AI recovers after engines repaired:`, `$fix standard strafe:`, `$fix AI target recovery:`, `$fix subsystem path randomization on refresh:`, `$fix fighterbay speed ramp:`, `$fix stale AI order state:` |
-| ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) | `$fix achievability for filtered chase orders:`, `$fix autoaim:` |
+| ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) | `$fix achievability for filtered chase orders:`, `$fix autoaim:`, `$fix stranded rearm queue:`, `$fix max attackers:` |
 
 23.4 is a development version between 23.2 and 24.0, so a mod targeting 24.0 or later gets those flags.
 
-27.0 is ahead of this engine's own version, so `$fix achievability for filtered chase orders:` and `$fix autoaim:` are off by default, and a mod cannot switch them on by targeting 27.0 either: the engine refuses to run a mod that targets a version it does not support. Until the engine reaches 27.0, set either flag explicitly in a profile to use it.
+27.0 is ahead of this engine's own version, so the flags in that row are off by default, and a mod cannot switch them on by targeting 27.0 either: the engine refuses to run a mod that targets a version it does not support. Until the engine reaches 27.0, set a flag explicitly in a profile to use it.
 
 ---
 
@@ -1692,6 +1695,32 @@ Also accepted under its earlier name, `$friendly ships use AI profile countermea
 
 - Autoaim and auto convergence work out their lead from the firing ship rather than from the player's ship, so a ship other than the player aims from where it actually is.
 - The FOV set by **$Player Autoaim FOV:** applies only to player ships, never to AI ones.
+- Syntax: ***Boolean***
+
+### $fix stranded rearm queue:
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
+
+- A ship that called for support while the support ship was busy is released if that support ship leaves the mission, is destroyed, has its goals cleared, or drops the queued request because all of its goal slots are full. Only the ship actually being serviced was released before, so the rest waited for support that was never coming: AI ships never asked again, and the player's rearm key hit an assertion.
+- A request is released only while it is purely queued, so one placed again while a support ship is warping out or in its death roll keeps its new place.
+- Syntax: ***Boolean***
+
+### $max player attackers applies to AI ships:
+
+- Applies **$Max Player Attackers:** when an AI ship is the one being attacked, not just a player ship. Without this, guards respect the limit when the player shoots a guarded ship but pile on when a wingman shoots it.
+- Big and huge ships attacking the target are left out of the count and are never the ship evicted, so fighters are not locked out by a capital ship engaging from range.
+- The **chase any**, **chase ship class**, **chase ship type** and **destroy turret type** orders use the table's limit instead of a hardcoded 4, which with the default `2, 3, 4, 5, 99` means fewer ships answer such an order on Very Easy and Easy and more on Hard and Insane.
+- Setting this also sets **$fix max attackers:**.
+- This is a behavior change rather than a fix, so it is off by default and is never switched on by the version a mod targets.
+- Syntax: ***Boolean***
+
+### $fix max attackers:
+
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
+
+- Fixes two bugs in how **$Max Player Attackers:** is applied.
+- Eviction removed the *closest* attacker instead of the farthest, releasing the ship that had the firing solution and keeping the distant ones circling.
+- When the limit is reached and no attacker can be evicted, the new attacker is now refused instead of being allowed over the cap, and a ship under an explicit order that names the target is passed over, since an evicted ship would simply take the order up again.
 - Syntax: ***Boolean***
 
 ### $ships intercept mines:

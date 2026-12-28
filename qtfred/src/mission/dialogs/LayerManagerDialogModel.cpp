@@ -93,35 +93,35 @@ bool LayerManagerDialogModel::getShowCoordinatePoints() const { return _viewport
 void LayerManagerDialogModel::setShowShips(bool value) {
 	if (_viewport->view.Show_ships != value) {
 		_viewport->view.Show_ships = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 
 void LayerManagerDialogModel::setShowStarts(bool value) {
 	if (_viewport->view.Show_starts != value) {
 		_viewport->view.Show_starts = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 
 void LayerManagerDialogModel::setShowWaypoints(bool value) {
 	if (_viewport->view.Show_waypoints != value) {
 		_viewport->view.Show_waypoints = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 
 void LayerManagerDialogModel::setShowProps(bool value) {
 	if (_viewport->view.Show_props != value) {
 		_viewport->view.Show_props = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 
 void LayerManagerDialogModel::setShowJumpNodes(bool value) {
 	if (_viewport->view.Show_jump_nodes != value) {
 		_viewport->view.Show_jump_nodes = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 
@@ -149,7 +149,7 @@ bool LayerManagerDialogModel::getShowIff(int index) const {
 void LayerManagerDialogModel::setShowIff(int index, bool value) {
 	if (_viewport->view.Show_iff[index] != value) {
 		_viewport->view.Show_iff[index] = value;
-		_viewport->needsUpdate();
+		_viewport->viewFiltersChanged();
 	}
 }
 

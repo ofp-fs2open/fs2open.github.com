@@ -1,5 +1,4 @@
 #include "ui/dialogs/PropEditorDialog.h"
-#include "ui/dialogs/PropTextureReplacementDialog.h"
 
 #include <ui/util/DialogUndo.h>
 
@@ -12,6 +11,7 @@
 #include <mission/object.h>
 #include <object/object.h>
 #include <prop/prop.h>
+#include <ui/dialogs/ShipEditor/ShipTextureReplacementDialog.h>
 #include <ui/util/SignalBlockers.h>
 #include <ui/util/menu.h>
 #include <ui/widgets/FlagList.h>
@@ -301,7 +301,9 @@ void PropEditorDialog::on_textureReplacementButton_clicked() {
 	const int sig = Objects[propObjNum].signature;
 	auto before = std::make_shared<SCP_vector<texture_replace>>(prp->replacement_textures);
 
-	auto dialog = new dialogs::PropTextureReplacementDialog(this, _viewport, propObjNum);
+	// Upstream's shared dialog covers props: it writes prop::replacement_textures and calls
+	// prop_apply_replacement_textures itself, so the before/after diff below still sees the edit.
+	auto dialog = new ShipTextureReplacementDialog(this, _viewport, false, propObjNum);
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 
 	// The dialog's apply() has already written mission data by the time accepted() fires;

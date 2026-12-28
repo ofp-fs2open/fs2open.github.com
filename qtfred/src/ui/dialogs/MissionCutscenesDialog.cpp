@@ -3,6 +3,8 @@
 #include "MissionCutscenesDialog.h"
 
 #include "mission/commands/FredCommands.h"
+#include "ui/util/text_boxes.h"
+#include "ui/util/SignalBlockers.h"
 #include "mission/util.h"
 #include "ui/util/SignalBlockers.h"
 #include "ui_MissionCutscenesDialog.h"
@@ -165,7 +167,7 @@ void MissionCutscenesDialog::updateUi()
 
 	auto& cutscene = _model->getCurrentCutscene();
 
-	ui->cutsceneFilename->setText(QString::fromUtf8(cutscene.filename));
+	util::set_text_if_changed(ui->cutsceneFilename, QString::fromUtf8(cutscene.filename));
 	ui->cutsceneTypeCombo->setCurrentIndex(cutscene.type);
 
 	ui->cutsceneTypeCombo->setEnabled(true);

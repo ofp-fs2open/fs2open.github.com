@@ -81,12 +81,13 @@ class Editor : public QObject {
 
 	void createNewMission();
 
-	void maybeUseAutosave(std::string& filepath);
+	bool maybeUseAutosave(std::string& filepath);
 
 	void startAutosaveTimer(int intervalSeconds);
 	void stopAutosaveTimer();
 	void setCurrentMissionPath(const QString& path);
 	const QString& autosaveDirectory() const { return _autosaveDirectory; }
+	static QString autosaveDirectoryPath();
 
 	void setUndoStack(QUndoStack* stack) { _undoStack = stack; }
 	QUndoStack* undoStack() const { return _undoStack; }

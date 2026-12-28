@@ -123,10 +123,7 @@ Editor::Editor() : currentObject{ -1 }, Shield_sys_teams(Iff_info.size(), Global
 	// When a mission was loaded we need to notify everyone that the mission has changed
 	connect(this, &Editor::missionLoaded, this, [this](const std::string&) { missionChanged(); });
 
-	// Native separators: a recovered autosave is loaded through cf_find_file_location(), which
-	// asserts on an absolute path with no native separator ("C:/Users/.../autosave/x.fs2")
-	_autosaveDirectory = QDir::toNativeSeparators(
-		QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/autosave/");
+	_autosaveDirectory = autosaveDirectoryPath();
 	QDir().mkpath(_autosaveDirectory);
 
 	_autosaveTimer = new QTimer(this);
@@ -153,22 +150,31 @@ void Editor::update() {
 	}
 }
 
-void Editor::maybeUseAutosave(std::string& filepath)
+QString Editor::autosaveDirectoryPath()
+{
+	// Native separators: a recovered autosave is loaded through cf_find_file_location(), which
+	// asserts on an absolute path with no native separator ("C:/Users/.../autosave/x.fs2")
+	return QDir::toNativeSeparators(
+		QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/autosave/");
+}
+
+bool Editor::maybeUseAutosave(std::string& filepath)
 {
 	const QString qpath       = QString::fromStdString(filepath);
 	const QString basename    = QFileInfo(qpath).fileName();
-	const QString autosavePath = _autosaveDirectory + basename;
+	// cfile finds the file name after the native separator; Qt's AppData path uses '/' on Windows too
+	const QString autosavePath = QDir::toNativeSeparators(_autosaveDirectory + basename);
 
 	const QFileInfo autosaveInfo(autosavePath);
 	if (!autosaveInfo.exists())
-		return;
+		return false;
 
 	const QFileInfo originalInfo(qpath);
 	if (autosaveInfo.lastModified() <= originalInfo.lastModified())
-		return;
+		return false;
 
 	if (_lastActiveViewport == nullptr || _lastActiveViewport->dialogProvider == nullptr)
-		return;
+		return false;
 
 	const auto result = _lastActiveViewport->dialogProvider->showButtonDialog(
 		DialogType::Question,
@@ -176,9 +182,30 @@ void Editor::maybeUseAutosave(std::string& filepath)
 		"An autosave file for this mission is newer than the original. Load the autosave instead?",
 		{ DialogButton::Yes, DialogButton::No });
 
-	if (result == DialogButton::Yes) {
-		filepath = autosavePath.toStdString();
+	if (result != DialogButton::Yes)
+		return false;
+
+	// autosaves share one folder, so match $Created as FRED does; after the prompt, so No never parses the autosave
+	mission originalInfoMission;
+	mission autosaveInfoMission;
+	const char* problem = nullptr;
+	if (get_mission_info(autosavePath.toUtf8().constData(), &autosaveInfoMission, true, true) != 0) {
+		problem = "The autosave could not be read.";
+	} else if (get_mission_info(qpath.toUtf8().constData(), &originalInfoMission, true, true) == 0 &&
+			   strcmp(originalInfoMission.created, autosaveInfoMission.created) != 0) {
+		// an unreadable mission file has nothing to compare against, and recovering it is the point
+		problem = "The autosave belongs to a different mission with the same file name.";
 	}
+	if (problem != nullptr) {
+		_lastActiveViewport->dialogProvider->showButtonDialog(DialogType::Warning,
+			"Autosave Recovery",
+			SCP_string(problem) + " The mission file will be loaded instead.",
+			{ DialogButton::Ok });
+		return false;
+	}
+
+	filepath = autosavePath.toStdString();
+	return true;
 }
 
 void Editor::startAutosaveTimer(int intervalSeconds) {
@@ -768,6 +795,9 @@ int Editor::create_ship(matrix* orient, vec3d* pos, int ship_type) {
 
 	if (query_ship_name_duplicate(Objects[obj].instance)) {
 		fix_ship_name(Objects[obj].instance);
+
+		// ship_create applied textures under the duplicate name, which can match another ship's own entries
+		ship_apply_replacement_textures(shipp, shipp->ship_info_index);
 	}
 
 	// default stuff according to species and IFF
@@ -821,7 +851,6 @@ int Editor::create_ship(matrix* orient, vec3d* pos, int ship_type) {
 	}
 
 	Ai_info[shipp->ai_index].kamikaze_damage = (int) std::min(1000.0f, 200.0f + (temp_max_hull_strength / 4.0f));
-	shipp->load_and_apply_replacement_textures(sip->replacement_textures);
 	missionChanged();
 
 	return obj;
@@ -1510,6 +1539,15 @@ int Editor::reference_handler(const char* name, sexp_ref_type type, int obj) {
 
 			break;
 
+		case sexp_src::MISSION_CUTSCENE:
+			if (The_mission.cutscenes[n].filename[0] != '\0') {
+				sprintf(text, "mission cutscene \"%s\"", The_mission.cutscenes[n].filename);
+			} else {
+				sprintf(text, "mission cutscene #%d", n);
+			}
+
+			break;
+
 		case sexp_src::DEBRIEFING:
 			sprintf(text, "debriefing #%d", n);
 			break;
@@ -1586,12 +1624,14 @@ int Editor::reference_handler(const char* name, sexp_ref_type type, int obj) {
 
 	n = find_item_with_string(Reinforcements, &reinforcements::name, name);
 	if (n >= 0) {
-		sprintf(msg, "Ship \"%s\" is a reinforcement unit.\n"
-			"Do you want to delete it anyway?", name);
+		sprintf(msg, "%s is a reinforcement unit.\n"
+			"Do you want to delete it anyway?", type_name);
 
-		_lastActiveViewport->dialogProvider->showButtonDialog(DialogType::Error, "Error", msg, { DialogButton::Ok });
-		r = 0; // TODO: Make this a Yes/No choice once we have a generic dialog interface
-		if (r == 0) {
+		auto button = _lastActiveViewport->dialogProvider->showButtonDialog(DialogType::Warning,
+			"Warning",
+			msg,
+			{ DialogButton::Yes, DialogButton::No });
+		if (button != DialogButton::Yes) {
 			if (obj >= 0) {
 				unmarkObject(obj);
 			}
@@ -2071,12 +2111,16 @@ void Editor::select_adjacent_object(bool forward)
 		return;
 	}
 
-	// Skip the locked objects. Like a click in the viewport, this command does not select them.
+	// Skip the locked and hidden objects. Like a click in the viewport, this command does not select them.
+	const auto skipped = [this](const object* objp) {
+		return objp->flags[Object::Object_Flags::Locked_from_editing] ||
+			std::none_of(_viewports.begin(), _viewports.end(), [objp](const auto& viewport) { return viewport->isObjectShown(objp); });
+	};
 	const object* start = ptr;
-	while (ptr->flags[Object::Object_Flags::Locked_from_editing]) {
+	while (skipped(ptr)) {
 		ptr = step(ptr);
 		if (ptr == start)
-			return;  // all objects are locked
+			return;  // all objects are locked or hidden
 	}
 
 	if (getNumMarked())

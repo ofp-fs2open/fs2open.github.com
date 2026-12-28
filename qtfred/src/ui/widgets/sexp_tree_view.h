@@ -182,6 +182,8 @@ class sexp_tree_view: public QTreeWidget, public ISexpTreeUI {
 
 	//! Nulls out all tree_nodes[].handle pointers. Used before a visual rebuild.
 	void reset_handles();
+	// clearing the widget frees every item, so the model's handles are nulled with it
+	void clear();
 
 	//! Records which items are currently expanded, keyed by row/text path from
 	//! the root, so expansion survives a full visual rebuild (e.g. the tree
