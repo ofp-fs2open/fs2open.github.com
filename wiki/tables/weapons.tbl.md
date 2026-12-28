@@ -1603,7 +1603,8 @@ Extra pixels to move after catching up. (Needs verification )
 
 - Defines the free flight time of homing weapons. During this time weapon flies at 1/4 of its velocity + firing ships velocity in a straight line.
 - Syntax: ***Float***, seconds
-  - Default: 0.25
+  - Default: 0.5 for a homing secondary, 0.0 for a homing primary. (The 1/4 above is [$Free Flight Speed Factor:](#free-flight-speed-factor), a separate field that also defaults to 0.25; it is not this one.)
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) When the table does not set this, the default is chosen from the weapon's final homing type rather than the first entry that defined the weapon, so a `-wep.tbm` that makes a weapon homing, or changes its homing type, gets the right default.
 
 **Note:** due to dumbfires never changing their speed, using this on a dumbfire missile will have it stuck at freeflight speed even after the end of the freeflight time.
 
@@ -1940,6 +1941,7 @@ Extra pixels to move after catching up. (Needs verification )
 ![FSO 3.6.10](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-3.6.10.svg)
 
 - Same as Impact Explosion but for Dinky (not armed) explosions
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) A dinky effect the table never sets follows the weapon's final **$Impact Explosion:**, whichever entry set it, rather than staying at the first entry's value. Stating this in a later entry replaces the inherited effect, including when it names *none*, and an **$Impact Explosion:** line clears the inherited effect first. **$Dinky Impact Explosion Radius:** follows the same rule.
 - Syntax: ***String***, filename or *none*
 
 ### $Dinky Impact Explosion Radius:
@@ -1956,6 +1958,7 @@ Extra pixels to move after catching up. (Needs verification )
 - Specifies the [particle effect](Particle-Effects) which will be used for piercing impacts.
 - Syntax: **String**, the particle effect name
 - If this option is specified then piercing impact options below are not valid!
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) Stating this clears the legacy splash effect in every table entry, not only the first, so a later modular entry can replace an inherited one.
 
 ### $Piercing Impact Explosion:
 
@@ -2261,6 +2264,7 @@ Extra pixels to move after catching up. (Needs verification )
 ![FSO 21.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-21.0.svg)
 
 - Continuous spawn will not begin until this has elapsed.
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) The delay applies to its own **$Spawn Interval:** entry rather than to the whole weapon, so a delay on one entry no longer holds back the others, and a modular table can replace it. Restating a **$Spawn Interval:** clears that entry's delay. The first batch now waits for the delay as well, instead of firing at launch and waiting afterwards.
 - Syntax: ***Float***, seconds, default is 0
 
 ### $Spawn Chance:

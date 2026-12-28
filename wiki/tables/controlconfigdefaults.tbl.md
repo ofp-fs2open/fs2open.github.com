@@ -631,6 +631,8 @@ $Key Default:		KEY_R
 | - | JOY_BANK_AXIS |
 | - | JOY_ABS_THROTTLE_AXIS |
 | - | JOY_REL_THROTTLE_AXIS |
+| - | JOY_LATERAL_THRUST_AXIS ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) |
+| - | JOY_VERTICAL_THRUST_AXIS ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) |
 
 ### Custom Controls
 

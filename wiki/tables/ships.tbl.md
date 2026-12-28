@@ -1050,6 +1050,7 @@ $end_multi_text
 - **+new:**
 - Defines the new texture
   - Syntax: ***String***, filename
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) A later entry naming an **+old:** texture that is already replaced overrides it rather than adding a second replacement, so a `-shp.tbm`, a ship template or a mission can change one the base table set. Repeats used to accumulate and count against the model texture limit.
 
 ### $POF Target File:
 

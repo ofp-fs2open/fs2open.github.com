@@ -105,6 +105,7 @@ Conditions that come before several hooks apply to every one of those hooks. A s
 #### $State:
 
 - The game state the game must be in, such as GS_STATE_MAIN_MENU or GS_STATE_GAME_PLAY. See the [List of Game States](https://wiki.hard-light.net/index.php/List_of_Game_States).
+- ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg) On **On State End** and **On State About To End**, what this matches while a state is being pushed depends on [$Fix game state push order:](game_settings.tbl#fix-game-state-push-order) in game_settings.tbl. With that flag on, the hooks see the state actually being left, so a `$State: GS_STATE_GAME_PLAY` hook now runs when the player pauses or opens the options menu. A script that treats that hook as the end of the mission needs checking before a mod switches the flag on.
 
 #### $Campaign:
 
