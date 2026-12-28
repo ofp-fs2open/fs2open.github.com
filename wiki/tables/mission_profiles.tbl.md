@@ -1708,8 +1708,9 @@ Also accepted under its earlier name, `$friendly ships use AI profile countermea
 ### $max player attackers applies to AI ships:
 
 - Applies **$Max Player Attackers:** when an AI ship is the one being attacked, not just a player ship. Without this, guards respect the limit when the player shoots a guarded ship but pile on when a wingman shoots it.
-- Big and huge ships attacking the target are left out of the count and are never the ship evicted, so fighters are not locked out by a capital ship engaging from range.
-- The **chase any**, **chase ship class**, **chase ship type** and **destroy turret type** orders use the table's limit instead of a hardcoded 4, which with the default `2, 3, 4, 5, 99` means fewer ships answer such an order on Very Easy and Easy and more on Hard and Insane.
+- Big and huge attackers take no slot, in the limiter's count or in the search for a target, and neither do their turrets, and they are never evicted. So fighters are not locked out by a capital ship engaging from range, a big ship searching for a target is not turned away from a full one, and a big guard neither evicts anyone nor is refused.
+- The limit never evicts a ship whose goal attacks that target by name, since the goal would send it straight back.
+- Orders that pick their own target (**chase any**, **chase ship class**, **chase ship type**, **destroy turret type**, and a fighter attacking after its engines are blown) use the table's limit instead of a hardcoded 4, which with the default `2, 3, 4, 5, 99` means fewer ships answer such an order on Very Easy and Easy and more on Hard and Insane. With a low cap such an order can find every candidate full, and is then processed again each frame as retail does.
 - Setting this also sets **$fix max attackers:**.
 - This is a behavior change rather than a fix, so it is off by default and is never switched on by the version a mod targets.
 - Syntax: ***Boolean***
@@ -1718,9 +1719,10 @@ Also accepted under its earlier name, `$friendly ships use AI profile countermea
 
 ![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
 
-- Fixes two bugs in how **$Max Player Attackers:** is applied.
+- Fixes three bugs in how **$Max Player Attackers:** is applied.
 - Eviction removed the *closest* attacker instead of the farthest, releasing the ship that had the firing solution and keeping the distant ones circling.
-- When the limit is reached and no attacker can be evicted, the new attacker is now refused instead of being allowed over the cap, and a ship under an explicit order that names the target is passed over, since an evicted ship would simply take the order up again.
+- When the limit is reached and no attacker can be evicted, the new attacker is now refused instead of being allowed over the cap.
+- The limit runs only for a ship that really joins the attack, not one already attacking the target, one that then declines to chase, or one whose target switch is refused, so a slot is no longer spent on a ship that never arrives.
 - Syntax: ***Boolean***
 
 ### $ships intercept mines:

@@ -213,12 +213,13 @@ Check the scripting documentation of Prop Class to find the CustomStrings Lua Ta
 
 ### $Texture Replace:
 
-![OFP 26.3.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/ofp-26.3.0.svg)
+![FSO 27.0](https://raw.githubusercontent.com/wiki/ofp-fs2open/fs2open.github.com/images/badges/fso-27.0.svg)
 
 - Replaces textures on the prop's model for every prop of this class. It works the same as `$Texture Replace:` in ships.tbl.
-- Goes at the end of the prop entry, after `$Custom Strings` if the entry has that block.
+- Accepted either before `$Custom data:` or at the end of the entry, after `$Custom Strings` if the entry has that block. Both positions behave the same.
 - Followed by any number of `+old:` / `+new:` pairs. File extensions are ignored.
 - Use `invisible` as the `+new:` texture to hide that part of the model.
+- A later entry naming an `+old:` texture that is already replaced overrides it rather than adding a second replacement, so a `-prp.tbm` can change one the base table set.
 - **Syntax:** `$Texture Replace:` followed by pairs of *String* values
 
 #### +old:

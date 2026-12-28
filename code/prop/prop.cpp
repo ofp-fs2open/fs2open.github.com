@@ -362,39 +362,10 @@ void parse_prop_table(const char* filename)
 			required_string("$end_custom_strings");
 		}
 
-		// class-level texture replacement - mirrors ships.tbl $Texture Replace:
+		// Also accepted here, at the end of the entry, which is where OFP's own props.tbl
+		// documentation put it before the shared parser existed. Both positions behave the same.
 		if (optional_string("$Texture Replace:")) {
-			texture_replace tr;
-			char* p;
-
-			tr.from_table = true;
-
-			while (optional_string("+old:")) {
-				strcpy_s(tr.ship_name, pip->name.c_str());
-				tr.new_texture_id = -1;
-
-				stuff_string(tr.old_texture, F_NAME, MAX_FILENAME_LEN);
-				required_string("+new:");
-				stuff_string(tr.new_texture, F_NAME, MAX_FILENAME_LEN);
-
-				// get rid of extensions
-				p = strchr(tr.old_texture, '.');
-				if (p) {
-					mprintf(("Extraneous extension found on replacement texture %s!\n", tr.old_texture));
-					*p = 0;
-				}
-				p = strchr(tr.new_texture, '.');
-				if (p) {
-					mprintf(("Extraneous extension found on replacement texture %s!\n", tr.new_texture));
-					*p = 0;
-				}
-
-				// add it if we aren't over the limit
-				if (pip->replacement_textures.size() < MAX_MODEL_TEXTURES)
-					pip->replacement_textures.push_back(tr);
-				else
-					mprintf(("Too many replacement textures specified for prop '%s'!\n", pip->name.c_str()));
-			}
+			parse_texture_replacements(pip->replacement_textures, pip->name.c_str(), true);
 		}
 	}
 
